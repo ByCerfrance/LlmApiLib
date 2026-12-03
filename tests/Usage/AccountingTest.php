@@ -42,6 +42,7 @@ use ByCerfrance\LlmApiLib\Usage\UsageSnapshot;
 use ByCerfrance\LlmApiLib\Usage\UsageTotal;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -241,6 +242,32 @@ class AccountingTest extends TestCase
         $collector->addTurn($this->chatResult());
         $this->expectException(InvalidArgumentException::class);
         $collector->add(UsageRecord::fromTokens('attempt', new TokenUsage()));
+    }
+
+    #[TestWith([true, 'chat', 'provider'])]
+    #[TestWith([false, 'chat', 'provider'])]
+    #[TestWith([true, 'provider', 'chat'])]
+    #[TestWith([false, 'provider', 'chat'])]
+    public function testImageRecordsShareEitherChatBoundaryButCannotMaskAConflict(bool $retainDetails, string $chatBoundary, string $conflict): void
+    {
+        $collector = new UsageCollector(retainDetails: $retainDetails);
+        $imageUsage = [new Measurement('total', 'token', 5), new Measurement('output', 'image', 1)];
+        $collector->add(new UsageRecord('first-image', $imageUsage), 'image');
+        $collector->add(UsageRecord::fromTokens('chat-call', new TokenUsage(10, 5, 15)), $chatBoundary);
+        $collector->add(new UsageRecord('second-image', $imageUsage), 'image');
+
+        try {
+            $collector->add(UsageRecord::fromTokens('overlap', new TokenUsage(10, 5, 15)), $conflict);
+            $this->fail('Expected overlapping chat accounting to be rejected.');
+        } catch (InvalidArgumentException $exception) {
+            $this->assertStringContainsString($chatBoundary, $exception->getMessage());
+            $this->assertStringContainsString($conflict, $exception->getMessage());
+        }
+
+        $snapshot = $collector->snapshot();
+        $this->assertSame(3, $snapshot->recordCount);
+        $this->assertSame(25, $snapshot->get('total', 'token')->getValue());
+        $this->assertSame(2, $snapshot->get('output', 'image')->getValue());
     }
 
     private function chatResult(): ChatResult
