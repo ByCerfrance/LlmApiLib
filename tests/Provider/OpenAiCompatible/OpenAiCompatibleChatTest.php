@@ -364,6 +364,54 @@ class OpenAiCompatibleChatTest extends TestCase
         }
     }
 
+    public static function refusedCompletions(): iterable
+    {
+        yield 'structured refusal' => [['refusal' => 'private refusal text'], 'stop', true];
+        yield 'filtered choice' => [[], 'content_filter', true];
+        yield 'no reported usage' => [['refusal' => 'private refusal text'], null, false];
+    }
+
+    #[DataProvider('refusedCompletions')]
+    public function testRefusalWithoutAnAnswerCarriesSafeMetadata(array $fields, ?string $finish, bool $hasUsage): void
+    {
+        $data = ['choices' => [['message' => ['role' => 'assistant', 'content' => null, ...$fields], 'finish_reason' => $finish]]];
+        if ($hasUsage) {
+            $data['usage'] = ['prompt_tokens' => 10, 'completion_tokens' => 5, 'total_tokens' => 15,
+                'prompt_tokens_details' => ['cached_tokens' => 0]];
+        }
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(json_encode($data, JSON_THROW_ON_ERROR), headers: ['x-request-id' => 'req-6']));
+        try {
+            (new Chat(new Generic('https://example.test/chat', 'key', $client, id: 'custom'), new Model('model')))->chat('Hi');
+            $this->fail('A refusal without an answer must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::CONTENT_REFUSED, $failure->getKind());
+            $this->assertSame(FinishReason::CONTENT_FILTER, $failure->getFinishReason());
+            $this->assertSame($finish, $failure->getProviderReason());
+            $this->assertSame('req-6', $failure->getRequestId());
+            $this->assertSame('custom', $failure->getProviderId());
+            $this->assertStringNotContainsString('private', $failure->getMessage());
+            $this->assertNull($failure->getPrevious());
+            if ($hasUsage) {
+                $this->assertEquals(new TokenUsage(10, 5, 15, 0), $failure->getReportedUsage());
+            } else {
+                $this->assertNull($failure->getReportedUsage());
+            }
+        }
+    }
+
+    public function testNullContentWithoutARefusalSignalRemainsInvalid(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response('{"choices":[{"message":{"role":"assistant","content":null,"refusal":null},"finish_reason":"stop"}]}'));
+        try {
+            (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
+            $this->fail('A choice without text, tool calls or a refusal signal is invalid.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+        }
+    }
+
     private function response(string $text = 'Hello'): ResponseInterface
     {
         return new Response(

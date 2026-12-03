@@ -80,7 +80,8 @@ match ($response->getResult()->getFinishReason()) {
 
 To turn these finishes into exceptions instead, wrap the chat with `FinishReasonGuardChat`: it rejects `LENGTH`, `CONTENT_FILTER` and `RECITATION` by default (see [Retries and failover](retries-and-failover.md#reject-truncated-answers)).
 
-When the provider returns no usable answer at all, for example a blocked prompt, the chat throws a `ProviderException` of kind `CONTENT_REFUSED`.
+When the provider signals a refusal and returns neither text nor tool calls, the chat throws a `ProviderException` of kind `CONTENT_REFUSED`.
+For example, an OpenAI-compatible `message.refusal`, a streamed refusal delta, or a `content_filter` finish yields `FinishReason::CONTENT_FILTER`. Refusal text is discarded. `getReportedUsage()` includes any reported tokens, even when they arrive in a final usage-only stream chunk.
 
 ## Images: catch the failure
 
