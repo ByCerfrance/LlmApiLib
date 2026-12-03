@@ -26,6 +26,16 @@ class ProviderExceptionTest extends TestCase
         yield 'rate limit' => [429, FailureKind::RATE_LIMIT, true];
         yield 'timeout' => [408, FailureKind::UNAVAILABLE, true];
         yield 'unavailable' => [503, FailureKind::UNAVAILABLE, true];
+        yield 'origin error' => [520, FailureKind::UNAVAILABLE, true];
+        yield 'overloaded' => [529, FailureKind::UNAVAILABLE, true];
+        yield 'last server error' => [599, FailureKind::UNAVAILABLE, true];
+        yield 'outside server error range' => [600, FailureKind::UNKNOWN, false];
+        yield 'not implemented' => [501, FailureKind::UNKNOWN, false];
+        yield 'unsupported HTTP version' => [505, FailureKind::UNKNOWN, false];
+        yield 'variant also negotiates' => [506, FailureKind::UNKNOWN, false];
+        yield 'loop detected' => [508, FailureKind::UNKNOWN, false];
+        yield 'not extended' => [510, FailureKind::UNKNOWN, false];
+        yield 'network authentication required' => [511, FailureKind::UNKNOWN, false];
         yield 'invalid request' => [422, FailureKind::INVALID_REQUEST, false];
         yield 'unknown' => [302, FailureKind::UNKNOWN, false];
     }
