@@ -38,6 +38,7 @@
         "ext-fileinfo": "*",
         "ext-gd": "*",
         "berlioz/http-client": "^2.3 || ^3.0",
+        "friendsofphp/php-cs-fixer": "^3.95",
         "phpstan/phpstan": "^2.0",
         "phpunit/phpunit": "^12.0",
         "devizzent/cebe-php-openapi": "^1.1"
@@ -50,6 +51,8 @@
         "devizzent/cebe-php-openapi": "Required to use the OpenApi class for OpenAPI spec parsing (3.0 and 3.1)"
     },
     "scripts": {
+        "format": "php-cs-fixer fix",
+        "format:check": "php-cs-fixer fix --dry-run --diff",
         "test": "vendor/bin/phpunit --colors=never --stderr",
         "analyse": "vendor/bin/phpstan analyse src tests"
     }
