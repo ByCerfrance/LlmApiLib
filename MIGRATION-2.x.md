@@ -87,6 +87,8 @@ Do not carry legacy manually injected `thinking_budget` into compatibility reque
 
 Existing tool collections, MCP and OpenAPI collections feed ChatRequest directly. Arguments are validated with JSON Schema before callbacks execute. ToolCall requires a valid JSON object, not arbitrary JSON. Multiple calls execute sequentially.
 
+Check callbacks that relied on implicit array casts. An integer result such as `42` now reaches the model as `42` rather than `[42]`. Return an explicit array to keep the old list shape. For application objects, return the intended value explicitly or implement `JsonSerializable`; see [callback return values](docs/tools.md#callback-return-values).
+
 Completed invocations are identified by ID plus tool/arguments and restored from conversation history. New IDs may legitimately repeat a tool. An injectable registry supports explicit recovery; this is not an exactly-once guarantee across crashes or external side effects.
 
 RetryProvider and FailoverProvider retain the current turn and completed tool results. RetryChat rejects tool configurations/history to avoid silently repeating whole conversations with effects. Opaque native continuation must remain pinned to its provider.
