@@ -10,6 +10,8 @@ use ByCerfrance\LlmApiLib\Content\ContentInterface;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
+use InvalidArgumentException;
+use JsonException;
 use Override;
 
 /**
@@ -18,6 +20,7 @@ use Override;
 readonly class ToolResult implements MessageInterface
 {
     private ContentInterface $content;
+    private string $contentText;
 
     public function __construct(
         private string $toolCallId,
@@ -28,6 +31,21 @@ readonly class ToolResult implements MessageInterface
             is_array($content) => new JsonContent($content),
             default => $content,
         };
+
+        // Resolve once during execution, while serialization failures still fall under the tool error policy.
+        try {
+            $value = $this->content->jsonSerialize();
+            $this->contentText = match (true) {
+                $value === null => '',
+                is_string($value) => $value,
+                default => json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            };
+        } catch (JsonException $exception) {
+            throw new InvalidArgumentException('Tool result content is not JSON encodable.', previous: $exception);
+        }
+        if (is_string($value) && preg_match('//u', $value) !== 1) {
+            throw new InvalidArgumentException('Tool result text must be valid UTF-8.');
+        }
     }
 
     public function getToolCallId(): string
@@ -47,13 +65,18 @@ readonly class ToolResult implements MessageInterface
         return $this->content;
     }
 
+    public function getContentText(): string
+    {
+        return $this->contentText;
+    }
+
     #[Override]
     public function jsonSerialize(): array
     {
         return [
             'role' => $this->getRole(),
             'tool_call_id' => $this->toolCallId,
-            'content' => (string)$this->content,
+            'content' => $this->contentText,
         ];
     }
 

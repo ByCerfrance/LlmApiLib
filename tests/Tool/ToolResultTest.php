@@ -5,16 +5,23 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Tests\Tool;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Content\ArrayContent;
+use ByCerfrance\LlmApiLib\Content\ImageUrlContent;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
+use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(ToolResult::class)]
+#[UsesClass(ArrayContent::class)]
+#[UsesClass(ImageUrlContent::class)]
 #[UsesClass(JsonContent::class)]
+#[UsesClass(NullContent::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(RoleEnum::class)]
 #[UsesClass(Capability::class)]
@@ -77,5 +84,33 @@ class ToolResultTest extends TestCase
 
         $capabilities = $result->requiredCapabilities();
         $this->assertNotEmpty($capabilities);
+    }
+
+    public function testStructuredContentIsEncodedAsJsonText(): void
+    {
+        $result = new ToolResult('id', new ArrayContent('photo', new ImageUrlContent('image.png')));
+
+        $this->assertSame('[{"type":"text","text":"photo"},{"type":"image_url","image_url":{"url":"image.png"}}]', $result->jsonSerialize()['content']);
+    }
+
+    public function testNonEncodableResultFailsAtConstruction(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Tool result content is not JSON encodable');
+        new ToolResult('id', ['value' => INF]);
+    }
+
+    public function testAbsentContentRemainsEmptyText(): void
+    {
+        $result = new ToolResult('id', new NullContent());
+        $this->assertSame('', $result->getContentText());
+        $this->assertSame('', $result->jsonSerialize()['content']);
+    }
+
+    public function testMalformedTextFailsAtConstruction(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Tool result text must be valid UTF-8');
+        new ToolResult('id', "\xff");
     }
 }
