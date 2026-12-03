@@ -30,10 +30,11 @@ readonly class ImageUrlContent implements ContentInterface
         }
 
         try {
-            // Reduce resolution to prevent http body overload
-            if (null !== $maxSize) {
-                $width = imagesx($image);
-                $height = imagesy($image);
+            $width = imagesx($image);
+            $height = imagesy($image);
+
+            // Reduce resolution to prevent http body overload; an image within the bound keeps its size
+            if (null !== $maxSize && max($width, $height) > $maxSize) {
                 ['width' => $newWidth, 'height' => $newHeight] = b_img_size($width, $height, $maxSize, $maxSize);
                 $resized = imagecreatetruecolor($newWidth, $newHeight);
                 if ($resized === false || !imagecopyresampled($resized, $image, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height)) {

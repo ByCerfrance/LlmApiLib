@@ -8,6 +8,7 @@ use Berlioz\Http\Message\Uri;
 use ByCerfrance\LlmApiLib\Content\ImageUrlContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -33,6 +34,17 @@ class ImageUrlContentTest extends TestCase
             'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAADUlEQVQYlWNgGAWkAwABNgABxYufBwAAAABJRU5ErkJggg==',
             $content->getUrl(),
         );
+    }
+
+    #[TestWith([40, 20, 100])]
+    #[TestWith([100, 50, 100])]
+    #[TestWith([50, 100, 100])]
+    public function testFromGdImageDoesNotEnlargeImageWithinMaxSize(int $width, int $height, int $maxSize): void
+    {
+        $content = ImageUrlContent::fromGdImage(imagecreatetruecolor($width, $height), maxSize: $maxSize, format: 'png');
+
+        [$encodedWidth, $encodedHeight] = getimagesize((string) $content->getUrl());
+        $this->assertSame([$width, $height], [$encodedWidth, $encodedHeight]);
     }
 
     public function testFromGdImageWithResizeDoesNotDestroyOriginalImage(): void
