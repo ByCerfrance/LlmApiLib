@@ -42,6 +42,19 @@ These setters return new objects. Assign the result.
 
 Unspecified temperature/top-p let the API choose defaults. Explicit `0` is retained. Low temperature is not a guarantee of identical answers.
 
+On a provider and model that support reasoning effort, set a default on `Chat` or `StreamingChat` and override it for one request:
+
+```php
+use ByCerfrance\LlmApiLib\Chat\Chat;
+use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
+
+$chat = new Chat($provider, $model, reasoningEffort: ReasoningEffort::HIGH);
+$chat->chat($request); // Inherits HIGH from the chat.
+$chat->chat($request->withReasoningEffort(ReasoningEffort::NONE));
+```
+
+`ReasoningEffort::NONE` explicitly requests no reasoning and must be supported by the provider and model. A `null` request value inherits the chat default; if neither sets an effort, the library omits `reasoning_effort`.
+
 ## Declare known model metadata
 
 This configuration-only variant describes an example model. Replace the facts with those of your actual model:
