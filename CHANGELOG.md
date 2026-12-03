@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - OVH, Mistral, Google, and Generic now use the same separated provider/executor API. Generic retains its full custom endpoint configuration.
 - Explicit incompatible Mistral reasoning options and competing Google reasoning configurations now fail validation instead of silently changing behavior. An unsupported service tier (Mistral, or a Model constraint) is a processing preference: it is omitted with a warning under every parameter policy rather than failing the request. Unknown Google model sampling support does not trigger blanket parameter stripping.
 - `BuildContext` accepts only the new provider/model contracts. GuardException carries a ChatResponseInterface.
+- `psr/log` (`^2.0 || ^3.0`) is now a declared runtime dependency for the optional PSR-3 logger parameters.
 - Input capability `IMAGE` is renamed to `VISION`; image generation uses the separate `IMAGE_OUTPUT` capability. Subjective/ambiguous `CODE`, `OCR`, and `MULTIMODAL` cases are removed.
 - Documents no longer imply OCR capability. Known unsupported parameters fail by default instead of being silently stripped; nested schema properties are preserved.
 - Composite finish reasons such as `content_filter: RECITATION` parse to the new `FinishReason::RECITATION` instead of `CONTENT_FILTER`.
