@@ -62,12 +62,13 @@ The provider receives the tool result as text:
 | String | The original text, without JSON quotes |
 | Integer, float, boolean or `null` | A JSON literal, e.g. `42`, `1.5`, `false` or `null` |
 | Array or `JsonSerializable` object | Its JSON representation, e.g. `{"total":42}`; objects control the result through `jsonSerialize()` |
+| `stdClass` | A JSON object containing its public properties; `new stdClass()` gives `{}` |
 | `ContentInterface` | Its serialized content: strings pass through, absent content (`NullContent`) is empty text, and structured content such as `ArrayContent` is sent as JSON text |
 | `ToolResult` | The supplied result, including its tool call ID |
 
 Structured media content is sent as its JSON description rather than a native attachment.
-Plain objects and resources are unsupported callback return values. Return an explicit array
-or implement `JsonSerializable` to select the fields a tool exposes.
+Other objects and resources are unsupported callback return values. To expose a `Stringable`
+value as text, return `new TextContent($value)` or explicitly return a string.
 Invalid UTF-8 text and values that cannot be JSON-encoded (such as `INF`) follow the tool error policy.
 
 ## Errors

@@ -11,6 +11,7 @@ use InvalidArgumentException;
 use JsonSerializable;
 use Override;
 use RuntimeException;
+use stdClass;
 use Traversable;
 
 readonly class ToolCollection implements ToolCollectionInterface
@@ -74,7 +75,7 @@ readonly class ToolCollection implements ToolCollectionInterface
             toolCallId: $toolCall->id,
             content: match (true) {
                 is_string($result), is_array($result), $result instanceof ContentInterface => $result,
-                is_scalar($result), $result === null, $result instanceof JsonSerializable => new JsonContent($result),
+                is_scalar($result), $result === null, $result instanceof stdClass, $result instanceof JsonSerializable => new JsonContent($result),
                 default => throw new InvalidArgumentException(sprintf('Unsupported tool result type: %s.', get_debug_type($result))),
             },
         );

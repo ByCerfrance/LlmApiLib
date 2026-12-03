@@ -107,6 +107,8 @@ class ToolCollectionTest extends TestCase
         yield 'false' => [false, 'false'];
         yield 'null' => [null, 'null'];
         yield 'array' => [['count' => 2], '{"count":2}'];
+        yield 'object with public properties' => [(object) ['count' => 2], '{"count":2}'];
+        yield 'empty object' => [new stdClass(), '{}'];
         yield 'text content' => [new TextContent('hello'), 'hello'];
         yield 'JSON content' => [new JsonContent(['count' => 2]), '{"count":2}'];
         yield 'JSON contract' => [new class implements JsonSerializable {
@@ -129,11 +131,11 @@ class ToolCollectionTest extends TestCase
         $this->assertSame($expected, $result->jsonSerialize()['content']);
     }
 
-    public function testPlainObjectIsRejected(): void
+    public function testStringableObjectWithoutJsonContractIsRejected(): void
     {
-        $tool = new Tool('work', 'Work', [], static fn(): stdClass => new stdClass());
+        $tool = new Tool('work', 'Work', [], static fn(): RuntimeException => new RuntimeException('private details'));
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('Unsupported tool result type: stdClass');
+        $this->expectExceptionMessage('Unsupported tool result type: RuntimeException');
         (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
     }
 
