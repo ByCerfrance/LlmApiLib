@@ -223,7 +223,7 @@ For two branches, call `$first->reply()` twice. Do not reconstruct history from 
 ## Boundaries and offline examples
 
 - `Google` is the compatibility endpoint; use `GoogleNative` for this native image workflow.
-- Google standalone edits use prompt + inline images through GenerateContent. Dedicated OpenAI editing/variation endpoints and image streaming are not implemented.
+- For standalone edits, `GoogleNative` sends the prompt and inline images through GenerateContent; `OpenAiImages` sends them to `/v1/images/edits`. The OpenAI variations endpoint and image streaming are not implemented.
 - ImageUsage, RetryImageGenerator and FailoverImageGenerator provide typed decorators. Image counts and token counts remain separate measurements.
 - [examples/images.php](../examples/images.php) (`openai` or `google`) and [examples/google-images.php](../examples/google-images.php) run offline by default. Add `--live` for actual calls. Google performs four calls in that script: generation, edit and two branches.
 

@@ -205,6 +205,7 @@ src/
     ResponseFormat/                # Structured output formats
     Streaming/                     # Progressive execution, events and cancellation
   Content/                         # Multimodal content types (text, image, audio, document, JSON)
+  Normalization/                   # Prompt and response normalization for text and images
   Tool/                            # Tool contracts, collections, execution, validation, lazy collections
   Image/                           # Standalone image generation and decorators
   Model/                           # Technical model metadata and capabilities

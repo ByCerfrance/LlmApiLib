@@ -115,4 +115,6 @@ For MCP SSE, inject a StreamingTransportInterface into HttpStreamable. JSON-RPC 
 
 ## Limits
 
-Image streaming, background MCP GET/resumption, standalone image edits and automatic native continuation-token resumption are not implemented.
+For a standalone edit, pass reference images to `ImageRequest` and use `OpenAiImages` or `GoogleNative` with a model that supports image input and output. See [Images](docs/images.md).
+
+Image streaming, background MCP GET/resumption and automatic native continuation-token resumption are not implemented.
