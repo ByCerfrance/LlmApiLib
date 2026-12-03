@@ -54,6 +54,9 @@ PHPStan runs against both `src/` and `tests/` with default configuration (no `ph
   Let the merged pull request close the issue; do not close it merely because changes were committed or pushed.
   GitHub automatically closes linked issues only when the pull request is merged into the repository's default
   branch. If the intended target is another branch, flag this limitation rather than claiming automatic closure.
+- Squash-merge pull requests: the pull request title becomes the commit title, and the commit messages,
+  including `BREAKING CHANGE:` footers, become its body. Merge commits are disabled on the repository.
+  Merge a stacked pull request through the asynchronous merge API (`PUT /repos/{owner}/{repo}/pulls/{number}/merge-async`).
 - Write all GitHub-facing text in English: issue and pull request titles, descriptions, comments, reviews,
   and release notes. Local conversation with the user may remain in their preferred language.
 - Creating or merging a pull request, committing, and pushing still require the user's authorization.
