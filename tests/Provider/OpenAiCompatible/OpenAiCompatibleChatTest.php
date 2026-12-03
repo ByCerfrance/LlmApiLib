@@ -15,6 +15,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\SystemMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
+use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
@@ -72,6 +73,7 @@ use RuntimeException;
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(BuildContext::class)]
 #[UsesClass(FinishReason::class)]
+#[UsesClass(ReasoningEffort::class)]
 #[UsesClass(ServiceTier::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(PayloadBuilder::class)]
@@ -153,6 +155,7 @@ class OpenAiCompatibleChatTest extends TestCase
                 $this->assertArrayNotHasKey('temperature', $body);
                 $this->assertArrayNotHasKey('top_p', $body);
                 $this->assertArrayNotHasKey('max_completion_tokens', $body);
+                $this->assertArrayNotHasKey('reasoning_effort', $body);
 
                 return $this->response();
             },
@@ -176,15 +179,24 @@ class OpenAiCompatibleChatTest extends TestCase
                 return $this->response();
             },
         );
-        $chat = new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model'), maxTokens: 500, temperature: 0.8, topP: 0.9);
-        $request = new ChatRequest(new Conversation(['Hi']), temperature: 0, topP: 0);
+        $chat = new Chat(
+            new Generic('https://example.test/chat', 'key', $client),
+            new Model('model'),
+            maxTokens: 500,
+            temperature: 0.8,
+            topP: 0.9,
+            reasoningEffort: ReasoningEffort::HIGH,
+        );
+        $request = new ChatRequest(new Conversation(['Hi']), temperature: 0, topP: 0, reasoningEffort: ReasoningEffort::NONE);
         $chat->chat($request);
-        $chat->chat($request->withTemperature(null)->withTopP(null));
+        $chat->chat($request->withTemperature(null)->withTopP(null)->withReasoningEffort(null));
         $this->assertSame(0, $payloads[0]['temperature']);
         $this->assertSame(0, $payloads[0]['top_p']);
         $this->assertSame(500, $payloads[0]['max_completion_tokens']);
+        $this->assertSame('none', $payloads[0]['reasoning_effort']);
         $this->assertSame(0.8, $payloads[1]['temperature']);
         $this->assertSame(0.9, $payloads[1]['top_p']);
+        $this->assertSame('high', $payloads[1]['reasoning_effort']);
     }
 
     public function testStringRequestAndUnknownUsage(): void
@@ -365,6 +377,58 @@ class OpenAiCompatibleChatTest extends TestCase
         } catch (ProviderException $exception) {
             $this->assertSame(FailureKind::INVALID_RESPONSE, $exception->getKind());
             $this->assertNotNull($exception->getPrevious());
+        }
+    }
+
+    public static function refusedCompletions(): iterable
+    {
+        yield 'structured refusal' => [['refusal' => 'private refusal text'], 'stop', true];
+        yield 'filtered choice' => [[], 'content_filter', true];
+        yield 'no reported usage' => [['refusal' => 'private refusal text'], null, false];
+    }
+
+    #[DataProvider('refusedCompletions')]
+    public function testRefusalWithoutAnAnswerCarriesSafeMetadata(array $fields, ?string $finish, bool $hasUsage): void
+    {
+        $data = ['choices' => [['message' => ['role' => 'assistant', 'content' => null, ...$fields], 'finish_reason' => $finish]]];
+
+        if ($hasUsage) {
+            $data['usage'] = ['prompt_tokens' => 10, 'completion_tokens' => 5, 'total_tokens' => 15,
+                'prompt_tokens_details' => ['cached_tokens' => 0]];
+        }
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(json_encode($data, JSON_THROW_ON_ERROR), headers: ['x-request-id' => 'req-6']));
+
+        try {
+            (new Chat(new Generic('https://example.test/chat', 'key', $client, id: 'custom'), new Model('model')))->chat('Hi');
+            $this->fail('A refusal without an answer must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::CONTENT_REFUSED, $failure->getKind());
+            $this->assertSame(FinishReason::CONTENT_FILTER, $failure->getFinishReason());
+            $this->assertSame($finish, $failure->getProviderReason());
+            $this->assertSame('req-6', $failure->getRequestId());
+            $this->assertSame('custom', $failure->getProviderId());
+            $this->assertStringNotContainsString('private', $failure->getMessage());
+            $this->assertNull($failure->getPrevious());
+
+            if ($hasUsage) {
+                $this->assertEquals(new TokenUsage(10, 5, 15, 0), $failure->getReportedUsage());
+            } else {
+                $this->assertNull($failure->getReportedUsage());
+            }
+        }
+    }
+
+    public function testNullContentWithoutARefusalSignalRemainsInvalid(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response('{"choices":[{"message":{"role":"assistant","content":null,"refusal":null},"finish_reason":"stop"}]}'));
+
+        try {
+            (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
+            $this->fail('A choice without text, tool calls or a refusal signal is invalid.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
         }
     }
 

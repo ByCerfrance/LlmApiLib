@@ -12,7 +12,7 @@ use Throwable;
 
 readonly class JsonSchemaArgumentsValidator implements ArgumentsValidatorInterface
 {
-    public function __construct(private Validator $validator = new Validator())
+    public function __construct(private ?Validator $validator = null)
     {
     }
 
@@ -22,7 +22,7 @@ readonly class JsonSchemaArgumentsValidator implements ArgumentsValidatorInterfa
         try {
             $schema = json_decode(json_encode(ToolSchema::normalize($tool->getParameters()), JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR);
             $data = json_decode($call->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
-            $result = $this->validator->validate($data, $schema);
+            $result = $this->createValidator()->validate($data, $schema);
         } catch (Throwable $exception) {
             throw new RuntimeException(sprintf('Cannot validate the schema for tool "%s".', $tool->getName()), previous: $exception);
         }
@@ -30,5 +30,16 @@ readonly class JsonSchemaArgumentsValidator implements ArgumentsValidatorInterfa
         if (!$result->isValid()) {
             throw new InvalidArgumentException(sprintf('Arguments do not match the JSON Schema for tool "%s".', $tool->getName()));
         }
+    }
+
+    private function createValidator(): Validator
+    {
+        if ($this->validator === null) {
+            return new Validator();
+        }
+
+        $validator = clone $this->validator;
+
+        return $validator->setLoader(ToolSchemaLoader::copyForValidation($validator->loader()));
     }
 }

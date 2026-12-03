@@ -80,7 +80,8 @@ class ProviderException extends RuntimeException
             $refused => FailureKind::CONTENT_REFUSED,
             in_array($status, [401, 403], true) => FailureKind::AUTHENTICATION,
             $status === 429 => FailureKind::RATE_LIMIT,
-            in_array($status, [408, 500, 502, 503, 504], true) => FailureKind::UNAVAILABLE,
+            in_array($status, [501, 505, 506, 508, 510, 511], true) => FailureKind::UNKNOWN,
+            $status === 408, $status >= 500 && $status < 600 => FailureKind::UNAVAILABLE,
             $status >= 400 && $status < 500 => FailureKind::INVALID_REQUEST,
             default => FailureKind::UNKNOWN,
         };

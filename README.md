@@ -52,12 +52,12 @@ Namespaces follow responsibilities: `Chat` (with `Conversation`, `Guard`, `Strea
 
 | Provider | Synchronous chat/tools | Streaming | Image generation |
 | --- | --- | --- | --- |
-| OpenAi | Yes | StreamingOpenAi, text/tools | OpenAiImages, standalone generation |
+| OpenAi | Yes | StreamingOpenAi, text/tools | OpenAiImages, standalone generation and editing |
 | Mistral, OVH, Generic | OpenAI-compatible transport | Not advertised | Not advertised |
 | Google | OpenAI compatibility endpoint | Not advertised | Not assumed |
-| GoogleNative | v1beta GenerateContent | Not advertised | Standalone generation; conversational generation/editing with native signatures |
+| GoogleNative | v1beta GenerateContent | Not advertised | Standalone generation and editing; conversational editing with native signatures |
 
-Options and capabilities depend on the selected model. Multiple chat choices, generated audio, standalone image editing, image streaming and MCP stream resumption are not implemented.
+Options and capabilities depend on the selected model. See [Images](docs/images.md) for reference inputs and one-shot edits. Multiple chat choices, generated audio, image streaming and MCP stream resumption are not implemented.
 
 ## Examples and checks
 

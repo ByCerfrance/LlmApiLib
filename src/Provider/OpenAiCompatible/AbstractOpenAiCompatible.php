@@ -173,6 +173,8 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
 
         try {
             return $this->parseResult($data, $requestId);
+        } catch (ProviderException $exception) {
+            throw $exception;
         } catch (RuntimeException $exception) {
             throw new ProviderException(
                 $exception->getMessage(),
@@ -191,7 +193,7 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
      *
      * @throws RuntimeException On an invalid or unsupported response.
      */
-    protected function parseResult(array $data, ?string $requestId): ChatResultInterface
+    protected function parseResult(#[SensitiveParameter] array $data, ?string $requestId): ChatResultInterface
     {
         if (!isset($data['choices']) || !is_array($data['choices'])
             || count($data['choices']) !== 1 || !isset($data['choices'][0]) || !is_array($data['choices'][0])) {
@@ -223,10 +225,6 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
             }
             $parsedCalls[$parsed->id] = $parsed;
         }
-
-        if ($parsedCalls === [] && !is_string($message['content'] ?? null)) {
-            throw new RuntimeException('The provider returned neither text nor tool calls.');
-        }
         $finishReason = $choice['finish_reason'] ?? null;
 
         if ($finishReason !== null && !is_string($finishReason)) {
@@ -252,15 +250,39 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
             throw new RuntimeException('Invalid model identifier in provider response.');
         }
 
+        $tokens = new TokenUsage(
+            promptTokens: $this->parseTokens($usage, 'prompt_tokens'),
+            completionTokens: $this->parseTokens($usage, 'completion_tokens'),
+            totalTokens: $this->parseTokens($usage, 'total_tokens'),
+            cachedTokens: $this->parseTokens($details, 'cached_tokens'),
+        );
+        $reason = $finishReason === null ? null : FinishReason::parse($finishReason);
+        $content = $message['content'] ?? null;
+
+        if ($parsedCalls === [] && ($content === null || $content === '')) {
+            $filtered = in_array($reason, [FinishReason::CONTENT_FILTER, FinishReason::RECITATION], true);
+
+            if ($filtered || (is_string($message['refusal'] ?? null) && $message['refusal'] !== '')) {
+                throw new ProviderException(
+                    'The provider refused the chat completion.',
+                    kind: FailureKind::CONTENT_REFUSED,
+                    requestId: $requestId,
+                    providerId: $this->id,
+                    reportedUsage: isset($data['usage']) ? $tokens : null,
+                    finishReason: $filtered ? $reason : FinishReason::CONTENT_FILTER,
+                    providerReason: $finishReason
+                );
+            }
+
+            if ($content === null) {
+                throw new RuntimeException('The provider returned neither text nor tool calls.');
+            }
+        }
+
         return new ChatResult(
-            message: new AssistantMessage($message['content'] ?? null, array_values($parsedCalls)),
-            usage: new TokenUsage(
-                promptTokens: $this->parseTokens($usage, 'prompt_tokens'),
-                completionTokens: $this->parseTokens($usage, 'completion_tokens'),
-                totalTokens: $this->parseTokens($usage, 'total_tokens'),
-                cachedTokens: $this->parseTokens($details, 'cached_tokens'),
-            ),
-            finishReason: $finishReason === null ? null : FinishReason::parse($finishReason),
+            message: new AssistantMessage($content, array_values($parsedCalls)),
+            usage: $tokens,
+            finishReason: $reason,
             providerId: $this->id,
             modelName: $model,
             requestId: $requestId,

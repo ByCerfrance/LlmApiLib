@@ -144,7 +144,7 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
 
             if ($message instanceof ToolResult) {
                 $call = $calls[$message->getToolCallId()] ?? throw new InvalidArgumentException('Tool response has no native invocation.');
-                $functionResponse = ['name' => $call->name, 'response' => ['result' => (string) $message->getContent()]];
+                $functionResponse = ['name' => $call->name, 'response' => ['result' => $message->getContentText()]];
 
                 if (isset($call->additionalFields['google_native_id'])) {
                     $functionResponse['id'] = $call->additionalFields['google_native_id'];

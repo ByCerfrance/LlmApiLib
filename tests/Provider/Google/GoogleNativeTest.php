@@ -348,17 +348,17 @@ class GoogleNativeTest extends TestCase
             'work',
             'Work',
             ['type' => 'object', 'properties' => ['options' => ['type' => 'object']]],
-            function () use (&$executions): string {
+            function () use (&$executions): ArrayContent {
                 $executions++;
 
-                return 'completed';
+                return new ArrayContent('completed', 'verified');
             }
         );
         $chat->chat(new ChatRequest(new Conversation(['Work']), tools: new ToolCollection($tool)));
         $this->assertSame(1, $executions);
         $this->assertSame('signed-tool', $requests[1]['body']['contents'][1]['parts'][0]['thoughtSignature']);
         $this->assertSame('native-id', $requests[1]['body']['contents'][2]['parts'][0]['functionResponse']['id']);
-        $this->assertSame('completed', $requests[1]['body']['contents'][2]['parts'][0]['functionResponse']['response']['result']);
+        $this->assertSame('[{"type":"text","text":"completed"},{"type":"text","text":"verified"}]', $requests[1]['body']['contents'][2]['parts'][0]['functionResponse']['response']['result']);
         $this->assertSame('work', $requests[0]['body']['tools'][0]['functionDeclarations'][0]['name']);
     }
 

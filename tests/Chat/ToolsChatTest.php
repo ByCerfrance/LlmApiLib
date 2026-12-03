@@ -201,6 +201,15 @@ class ToolsChatTest extends TestCase
         $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
     }
 
+    public function testInvalidToolOutputFollowsTheErrorPolicy(): void
+    {
+        $tool = new Tool('calculate', 'Calculate', [], static fn (): float => INF);
+        [$chat, $provider] = $this->chat([$this->toolTurn($this->call('one')), $this->finalTurn()]);
+        $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool), toolErrorPolicy: ToolErrorPolicy::RETURN_ERROR));
+
+        $this->assertSame(['type' => 'execution_failed', 'message' => 'Tool execution failed.'], $this->error($provider->requests[1], 2));
+    }
+
     public function testIterationLimitPreventsTheNextToolRound(): void
     {
         $executions = 0;

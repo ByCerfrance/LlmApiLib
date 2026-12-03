@@ -67,7 +67,9 @@ The observer is **inside** RetryProvider so every attempt is visible. A failed a
 
 `$response->getUsage()` covers the successful provider turns in that one Chat execution. It does not include prior exchanges or delegated ChatTool executions.
 
-`ChatUsage($chat, $collector)` is a simpler alternative for counting returned chat responses. It cannot see intermediate failed provider attempts. Do not combine it with provider-attempt accounting in the same collector; the collector rejects mixed accounting boundaries.
+`ChatUsage($chat, $collector)` is a simpler alternative for counting returned chat responses. It cannot see intermediate failed provider attempts. Choose either `ChatUsage` or provider-attempt accounting for chat: the collector rejects combining them because both can count the same turn.
+
+Standalone image generation is a separate call. Pass the same collector to `ImageUsage` with either chat accounting method to get a combined token total. Generated images are counted separately under `output` / `image`.
 
 To capture delegated chat consumption, observe the actual child providers with the same collector. Do not also add the parent response total.
 

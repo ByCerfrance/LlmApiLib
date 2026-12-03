@@ -104,6 +104,9 @@ Mark breaking changes with `!` and explain the migration in a `BREAKING CHANGE:`
    branch. If targeting another branch, note that automatic closure will not occur at that merge.
 6. Be prepared to address feedback during review.
 
+Pull requests are squash-merged. The title becomes the commit title on the target branch, and your commit
+messages, including any `BREAKING CHANGE:` footer, become its body.
+
 ## Requirements
 
 - PHP 8.3 or later

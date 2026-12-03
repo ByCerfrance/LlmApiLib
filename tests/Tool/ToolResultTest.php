@@ -5,16 +5,29 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Tests\Tool;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Content\ArrayContent;
+use ByCerfrance\LlmApiLib\Content\ContentInterface;
+use ByCerfrance\LlmApiLib\Content\DocumentUrlContent;
+use ByCerfrance\LlmApiLib\Content\ImageUrlContent;
+use ByCerfrance\LlmApiLib\Content\InputAudioContent;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
+use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(ToolResult::class)]
+#[UsesClass(ArrayContent::class)]
+#[UsesClass(DocumentUrlContent::class)]
+#[UsesClass(ImageUrlContent::class)]
+#[UsesClass(InputAudioContent::class)]
 #[UsesClass(JsonContent::class)]
+#[UsesClass(NullContent::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(RoleEnum::class)]
 #[UsesClass(Capability::class)]
@@ -77,5 +90,49 @@ class ToolResultTest extends TestCase
 
         $capabilities = $result->requiredCapabilities();
         $this->assertNotEmpty($capabilities);
+    }
+
+    public function testStructuredTextContentIsEncodedAsJsonText(): void
+    {
+        $result = new ToolResult('id', new ArrayContent('photo', 'taken today'));
+
+        $this->assertSame('[{"type":"text","text":"photo"},{"type":"text","text":"taken today"}]', $result->jsonSerialize()['content']);
+    }
+
+    public static function mediaContents(): iterable
+    {
+        yield 'image' => [new ImageUrlContent('data:image/png;base64,AAAA'), 'vision'];
+        yield 'document' => [new DocumentUrlContent('report.pdf'), 'document'];
+        yield 'audio' => [new InputAudioContent('AAAA', 'wav'), 'audio'];
+        yield 'image among text' => [new ArrayContent('photo', new ImageUrlContent('image.png')), 'vision'];
+    }
+
+    #[DataProvider('mediaContents')]
+    public function testMediaContentIsRejected(ContentInterface $content, string $capability): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(sprintf('content requiring "%s" is not supported', $capability));
+        new ToolResult('id', $content);
+    }
+
+    public function testNonEncodableResultFailsAtConstruction(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Tool result content is not JSON encodable');
+        new ToolResult('id', ['value' => INF]);
+    }
+
+    public function testAbsentContentRemainsEmptyText(): void
+    {
+        $result = new ToolResult('id', new NullContent());
+        $this->assertSame('', $result->getContentText());
+        $this->assertSame('', $result->jsonSerialize()['content']);
+    }
+
+    public function testMalformedTextFailsAtConstruction(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Tool result text must be valid UTF-8');
+        new ToolResult('id', "\xff");
     }
 }

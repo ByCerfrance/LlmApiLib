@@ -1,11 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 namespace ByCerfrance\LlmApiLib\Tests\Content;
 
 use Berlioz\Http\Message\Uri;
 use ByCerfrance\LlmApiLib\Content\ImageUrlContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -33,17 +36,28 @@ class ImageUrlContentTest extends TestCase
         );
     }
 
+    #[TestWith([40, 20, 100])]
+    #[TestWith([100, 50, 100])]
+    #[TestWith([50, 100, 100])]
+    public function testFromGdImageDoesNotEnlargeImageWithinMaxSize(int $width, int $height, int $maxSize): void
+    {
+        $content = ImageUrlContent::fromGdImage(imagecreatetruecolor($width, $height), maxSize: $maxSize, format: 'png');
+
+        [$encodedWidth, $encodedHeight] = getimagesize((string) $content->getUrl());
+        $this->assertSame([$width, $height], [$encodedWidth, $encodedHeight]);
+    }
+
     public function testFromGdImageWithResizeDoesNotDestroyOriginalImage(): void
     {
         $original = imagecreatetruecolor(200, 150);
 
-        ImageUrlContent::fromGdImage($original, maxSize: 10, format: 'png');
+        $content = ImageUrlContent::fromGdImage($original, maxSize: 10, format: 'png');
+        [$width, $height] = getimagesize((string) $content->getUrl());
+        $this->assertSame([10, 8], [$width, $height]);
 
         // The caller's image must remain usable after the call
         $this->assertSame(200, imagesx($original));
         $this->assertSame(150, imagesy($original));
-
-        imagedestroy($original);
     }
 
     public function testFromFile(): void
