@@ -4,16 +4,22 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Tests\Tool;
 
+use ByCerfrance\LlmApiLib\Content\ImageUrlContent;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Tool\Tool;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolCollection;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
+use InvalidArgumentException;
+use JsonSerializable;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use stdClass;
 
 #[CoversClass(ToolCollection::class)]
 #[UsesClass(Tool::class)]
@@ -21,6 +27,7 @@ use RuntimeException;
 #[UsesClass(ToolResult::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(JsonContent::class)]
+#[UsesClass(ImageUrlContent::class)]
 class ToolCollectionTest extends TestCase
 {
     private function createTool(string $name): Tool
@@ -91,6 +98,62 @@ class ToolCollectionTest extends TestCase
 
         $this->assertInstanceOf(ToolResult::class, $result);
         $this->assertSame('call_123', $result->getToolCallId());
+        $this->assertSame('42', $result->jsonSerialize()['content']);
+    }
+
+    public static function callbackResults(): iterable
+    {
+        yield 'string' => ['hello', 'hello'];
+        yield 'float' => [0.25, '0.25'];
+        yield 'true' => [true, 'true'];
+        yield 'false' => [false, 'false'];
+        yield 'null' => [null, 'null'];
+        yield 'array' => [['count' => 2], '{"count":2}'];
+        yield 'object with public properties' => [(object) ['count' => 2], '{"count":2}'];
+        yield 'empty object' => [new stdClass(), '{}'];
+        yield 'text content' => [new TextContent('hello'), 'hello'];
+        yield 'JSON content' => [new JsonContent(['count' => 2]), '{"count":2}'];
+        yield 'JSON contract' => [new class implements JsonSerializable {
+            private string $secret = 'must not be disclosed';
+
+            #[Override]
+            public function jsonSerialize(): array
+            {
+                return ['length' => strlen($this->secret)];
+            }
+        }, '{"length":21}'];
+    }
+
+    #[DataProvider('callbackResults')]
+    public function testCallbackResultIsSentAsText(mixed $value, string $expected): void
+    {
+        $tool = new Tool('work', 'Work', [], static fn(): mixed => $value);
+        $result = (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
+
+        $this->assertSame($expected, $result->jsonSerialize()['content']);
+    }
+
+    public function testStringableObjectWithoutJsonContractIsRejected(): void
+    {
+        $tool = new Tool('work', 'Work', [], static fn(): RuntimeException => new RuntimeException('private details'));
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unsupported tool result type: RuntimeException');
+        (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
+    }
+
+    public function testMediaContentIsRejected(): void
+    {
+        $tool = new Tool('work', 'Work', [], static fn(): ImageUrlContent => new ImageUrlContent('data:image/png;base64,AAAA'));
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Tool result content must be text');
+        (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
+    }
+
+    public function testCallbackCanReturnCompletedResult(): void
+    {
+        $result = new ToolResult('id', 'complete');
+        $tool = new Tool('work', 'Work', [], static fn(): ToolResult => $result);
+        $this->assertSame($result, (new ToolCollection($tool))->execute(new ToolCall('id', 'work', [])));
     }
 
     public function testIterable(): void
