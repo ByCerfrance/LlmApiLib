@@ -21,8 +21,6 @@ jobs:
 
     name: PHPUnit on PHP ${{ matrix.php-versions }} - ${{ matrix.stability }}
 
-    continue-on-error: ${{ matrix.stability != 'prefer-stable' }}
-
     steps:
       - name: 'Checkout code'
         uses: actions/checkout@v6
@@ -31,7 +29,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php-versions }}
-          extensions: fileinfo, intl, mbstring, xml, pdo, pdo-mysql, yaml, amqp, redis
+          extensions: curl, fileinfo, gd, imagick, intl, mbstring, xml
           ini-values: error_reporting=E_ALL
           tools: composer:v2
           coverage: xdebug
@@ -39,5 +37,24 @@ jobs:
       - name: 'Install dependencies'
         run: composer update --${{ matrix.stability }} --prefer-dist --no-interaction --no-progress
 
+      - name: 'Verify optional Imagick backend'
+        run: php --ri imagick
+
       - name: 'Execute tests'
         run: vendor/bin/phpunit --coverage-text --coverage-clover=coverage.clover
+
+  phpstan:
+    name: PHPStan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, fileinfo, gd, imagick, intl, mbstring, xml
+          tools: composer:v2
+          coverage: none
+
+      - run: composer update --prefer-stable --prefer-dist --no-interaction --no-progress
+      - run: composer run analyse
