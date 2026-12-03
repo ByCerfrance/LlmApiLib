@@ -71,6 +71,7 @@ use ByCerfrance\LlmApiLib\Usage\UsageRecord;
 use ByCerfrance\LlmApiLib\Usage\UsageSnapshot;
 use ByCerfrance\LlmApiLib\Usage\UsageTotal;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
@@ -183,6 +184,45 @@ class StreamingOpenAiTest extends TestCase
         $this->assertCount(4, $events[5]->response->toConversation());
         $this->assertNull($events[5]->response->getUsage()->getTotalTokens());
         $this->assertNull((new Pricing('USD', input: 1, output: 2, cachedInput: 1))->estimate($events[5]->response->getUsage())->amount);
+    }
+
+    public static function refusedStreams(): iterable
+    {
+        yield 'fragmented refusal' => [[['refusal' => 'private'], ['refusal' => ' refusal']], 'stop'];
+        yield 'filtered without text' => [[['content' => '']], 'content_filter'];
+    }
+
+    #[DataProvider('refusedStreams')]
+    public function testRefusedStreamEmitsNoEventsAndKeepsTrailingUsage(array $deltas, string $finish): void
+    {
+        $chunks = array_map(fn(array $delta): string => $this->delta($delta), $deltas);
+        $response = new ChunkResponse([...$chunks, $this->delta([], $finish), $this->usage(), "data: [DONE]\n\n"],
+            headers: ['content-type' => 'text/event-stream', 'x-request-id' => 'req-6']);
+        try {
+            foreach ($this->chat(new ChunkTransport([$response]))->stream('Hi') as $event) {
+                $this->fail('A refusal without an answer must not emit a chat event.');
+            }
+            $this->fail('A completed refusal must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::CONTENT_REFUSED, $failure->getKind());
+            $this->assertSame(FinishReason::CONTENT_FILTER, $failure->getFinishReason());
+            $this->assertSame($finish, $failure->getProviderReason());
+            $this->assertSame('req-6', $failure->getRequestId());
+            $this->assertSame('StreamingOpenAi', $failure->getProviderId());
+            $this->assertEquals(new TokenUsage(10, 5, 15), $failure->getReportedUsage());
+            $this->assertStringNotContainsString('private', $failure->getMessage());
+            $this->assertNull($failure->getPrevious());
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    public function testFilteredStreamWithPartialTextReturnsTheAnswer(): void
+    {
+        $response = new ChunkResponse([$this->delta(['content' => 'partial'], 'content_filter'), "data: [DONE]\n\n"]);
+        $events = iterator_to_array($this->chat(new ChunkTransport([$response]))->stream('Hi'), false);
+        $this->assertSame(['text.delta', 'completed'], array_column($events, 'type'));
+        $this->assertSame('partial', $events[1]->response->getText());
+        $this->assertSame(FinishReason::CONTENT_FILTER, $events[1]->response->getResult()->getFinishReason());
     }
 
     public function testStreamingReferenceCostIncludesReasoningOnceAndKeepsMissingUsageUnknown(): void

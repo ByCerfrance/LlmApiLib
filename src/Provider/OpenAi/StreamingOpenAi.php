@@ -52,7 +52,7 @@ readonly class StreamingOpenAi extends OpenAi implements StreamingChatProviderIn
             if (!str_starts_with(strtolower($response->getHeaderLine('Content-Type')), 'text/event-stream')) {
                 throw new ProviderException('Expected an SSE response.', kind: FailureKind::INVALID_RESPONSE, providerId: $this->getId());
             }
-            $text = '';
+            $message = ['role' => 'assistant', 'content' => ''];
             $tools = [];
             $usage = null;
             $model = null;
@@ -76,11 +76,16 @@ readonly class StreamingOpenAi extends OpenAi implements StreamingChatProviderIn
                     if (($choice['index'] ?? 0) !== 0) { throw new JsonException('Only one streaming choice is supported.'); }
                     if ($finish !== null && !empty($choice['delta'])) { throw new JsonException('Content after finish reason.'); }
                     $delta = $choice['delta'] ?? [];
-                    if (!is_array($delta) || isset($delta['function_call']) || isset($delta['audio']) || isset($delta['images']) || isset($delta['refusal'])
+                    if (!is_array($delta) || isset($delta['function_call']) || isset($delta['audio']) || isset($delta['images'])
+                        || (isset($delta['refusal']) && !is_string($delta['refusal']))
                         || (isset($delta['role']) && $delta['role'] !== 'assistant')) { throw new JsonException('Unsupported streamed delta.'); }
+                    if (($delta['refusal'] ?? '') !== '') {
+                        // Keep the signal for the completion parser without collecting refusal text.
+                        $message['refusal'] = '[redacted]';
+                    }
                     if (isset($delta['content'])) {
                         if (!is_string($delta['content'])) { throw new JsonException('Expected text delta.'); }
-                        $text .= $delta['content'];
+                        $message['content'] .= $delta['content'];
                         if ($delta['content'] !== '') { yield new ProviderStreamEvent('text.delta', $delta['content']); }
                         if ($control->isClosed()) { return; }
                     }
@@ -109,11 +114,13 @@ readonly class StreamingOpenAi extends OpenAi implements StreamingChatProviderIn
                 throw new ProviderException('Stream ended before its terminal marker and finish reason.', kind: FailureKind::TRANSPORT, providerId: $this->getId());
             }
             ksort($tools);
-            $message = ['role' => 'assistant', 'content' => $text, 'tool_calls' => array_values($tools)];
+            $message['tool_calls'] = array_values($tools);
             try {
                 $result = $this->parseResult(array_filter([
                     'choices' => [['message' => $message, 'finish_reason' => $finish]], 'usage' => $usage, 'model' => $model, 'service_tier' => $tier,
                 ], static fn(mixed $value): bool => $value !== null), $requestId);
+            } catch (ProviderException $failure) {
+                throw $failure;
             } catch (RuntimeException $failure) {
                 throw new ProviderException('Invalid completed stream response.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, providerId: $this->getId());
             }
