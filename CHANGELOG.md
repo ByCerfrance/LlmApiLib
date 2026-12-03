@@ -19,10 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Typed provider retries, ordered single-turn failover, per-route model binding, explicit tool-free chat retries and response guards. Normalized provider failure categories, safe status/request/retry metadata, and bounded backoff with Retry-After support and injectable waiting.
 - `FailureKind::CONTENT_REFUSED`, `FinishReason::RECITATION`, and `ProviderException::getFinishReason()`/`getProviderReason()` to identify refused or interrupted generations, for chat and images.
 - Immutable usage records, nested deduplicated composites, snapshots, compact accumulation, ChatUsage tracking and provider/tool execution observation. Reported failure usage is retained, and accounting boundaries prevent combining attempts with response totals.
-- Optional Model pricing with cache-sensitive token rates, explicit unit pricing/currencies, and unknown-cost propagation.
+- Optional pricing supports cache-sensitive token rates, per-unit rates and explicit currencies. Unknown costs stay unknown. Equal input and cache rates allow estimates when cache counts are missing. Native Gemini output counts include explicitly reported thinking tokens.
 - Progressive cURL-multi chat streaming, incremental SSE decoding, fragmented tool-call assembly and final response/usage events, with explicit cancellation, pre-emission-only retries, and streaming guards/accounting.
 - Opt-in progressive MCP Streamable HTTP JSON/SSE responses with strict correlation, notification callbacks, negotiated version headers and session cleanup.
-- Standalone image generation through `ImageGenerator`, independent of chat, with typed retry/failover/usage decorators, normalized `ImageAsset` values and a portable `aspectRatio` translated by each provider. Ordered local reference images (`ImageAsset::fromBytes()` / `fromLocalFile()`) retain only their absolute path and MIME type until read during request preparation.
+- Standalone image generation through `ImageGenerator`, independent of chat, with retry/failover/usage decorators and a portable `aspectRatio`. Reference images can be supplied as bytes or local files; `ImageAsset::fromLocalFile()` defers reading until the image is needed.
 - OpenAI GPT Image generation and editing with `OpenAiImages`: base64 output, `/v1/images/generations` for text-only requests and `/v1/images/edits` for reference inputs (models supporting image input), and the `size`, `quality`, `output_format`, `output_compression`, `background`, `moderation` and `complexity` options.
 - `GoogleNative` sends the request `ServiceTier` as the native Gemini `serviceTier` (flex, priority or standard).
 - `ChatResultInterface::getServiceTier()` reports the service tier that actually processed a turn, from OpenAI-compatible responses (including streams) and Gemini usage metadata.
@@ -37,7 +37,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Namespaces reorganized by responsibility and module: `Chat\Conversation`, `Chat\Guard`, `Chat\Streaming`, `Chat\ResponseFormat`, `Content`, `Tool`, `OpenApi`, `Usage\Pricing`, and one namespace per provider (`Provider\OpenAi`, `Provider\Google`, `Provider\Mistral`, `Provider\Ovh`, `Provider\OpenAiCompatible`). The `Completion` and `Guard` root namespaces are removed. See the migration guide for the mapping.
-- Module boundaries are enforced by tests: the core never depends on a provider, and providers only share the OpenAI-compatible protocol.
 - `Mcp\AbstractServer` becomes `Tool\AbstractLazyToolCollection`, shared by MCP and OpenAPI.
 - ToolCall parsing rejects malformed/non-object argument JSON and retains its original representation. Assistant messages retain text alongside tool invocations.
 - `Provider\OpenAi\OpenAi` now implements `ChatProviderInterface` instead of `LlmInterface`. Configure it with credentials and an HTTP client, then compose it with `Chat\Chat` and `Model\Model` to execute conversations. New types use their final domain namespaces directly.
@@ -47,10 +46,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Input capability `IMAGE` is renamed to `VISION`; image generation uses the separate `IMAGE_OUTPUT` capability. Subjective/ambiguous `CODE`, `OCR`, and `MULTIMODAL` cases are removed.
 - Documents no longer imply OCR capability. Known unsupported parameters fail by default instead of being silently stripped; nested schema properties are preserved.
 - Composite finish reasons such as `content_filter: RECITATION` parse to the new `FinishReason::RECITATION` instead of `CONTENT_FILTER`.
-
-### Fixed
-
-- Native Gemini usage includes explicitly reported thinking tokens in portable output counts for chat, standalone images and reported generation failures, without inferring output from the provider total. Missing cache counts remain unknown; documented equal input/cache rates allow reference-cost estimates without cache discounts across providers.
 
 ### Removed
 
