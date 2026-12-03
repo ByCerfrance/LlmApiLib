@@ -16,7 +16,8 @@ class UsageCollector
     /** @var array<string, UsageRecord> Distinct records by identity. */
     private array $records = [];
     private UsageAccumulator $compact;
-    private ?string $boundary = null;
+    /** @var array<string, string> Distinct accounting boundaries of accepted records. */
+    private array $boundaries = [];
     /** @var WeakMap<ChatResultInterface, bool> */
     private WeakMap $seenTurns;
 
@@ -28,21 +29,27 @@ class UsageCollector
 
     public function add(UsageRecord $record, string $boundary = 'provider'): void
     {
-        if ($this->boundary !== null && $this->boundary !== $boundary) {
-            throw new InvalidArgumentException('Do not mix provider-attempt and chat-response accounting in one collector.');
+        $compatible = match ($boundary) {
+            'image' => ['image', 'chat', 'provider'],
+            'chat', 'provider' => [$boundary, 'image'],
+            default => [$boundary],
+        };
+        foreach ($this->boundaries as $existing) {
+            if (!in_array($existing, $compatible, true)) {
+                throw new InvalidArgumentException(sprintf('Cannot mix "%s" and "%s" accounting in one collector.', $existing, $boundary));
+            }
         }
-        $this->boundary = $boundary;
-        if (!$this->retainDetails) {
+        if ($this->retainDetails) {
+            $known = $this->records[$record->id] ?? null;
+            if ($known !== null && $known != $record) {
+                throw new InvalidArgumentException('A usage identity cannot describe different consumption.');
+            }
+            $this->records[$record->id] = $record;
+            $this->entries[] = $record;
+        } else {
             $this->compact->add($record);
-
-            return;
         }
-        $known = $this->records[$record->id] ?? null;
-        if ($known !== null && $known != $record) {
-            throw new InvalidArgumentException('A usage identity cannot describe different consumption.');
-        }
-        $this->records[$record->id] = $record;
-        $this->entries[] = $record;
+        $this->boundaries[$boundary] = $boundary;
     }
 
     public function addTurn(ChatResultInterface $turn): void
