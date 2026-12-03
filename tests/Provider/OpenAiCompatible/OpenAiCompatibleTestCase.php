@@ -50,6 +50,7 @@ abstract class OpenAiCompatibleTestCase extends TestCase
                 $this->assertArrayNotHasKey($tokenField === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens', $body);
                 $this->assertCount($turn === 0 ? 2 : 4, $body['messages']);
                 $this->assertSame('system', $body['messages'][0]['role']);
+
                 if ($turn > 0) {
                     $this->assertSame('Answer', $body['messages'][2]['content']);
                 }

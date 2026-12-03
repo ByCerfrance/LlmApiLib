@@ -48,27 +48,49 @@ readonly class StreamingChat extends Chat implements StreamingChatInterface
             $turns = [];
             for ($round = 0; !$control->isClosed(); $round++) {
                 $result = null;
+
                 foreach ($this->streamingProvider->stream(new ProviderChatRequest($this->model, $this->promptNormalizer->normalize($resolved)), $control) as $event) {
-                    if ($control->isClosed()) { return; }
-                    if ($event->result !== null) { $result = $event->result; }
-                    else { yield new ChatEvent($event->type, $event->text, $event->toolIndex); }
+                    if ($control->isClosed()) {
+                        return;
+                    }
+
+                    if ($event->result !== null) {
+                        $result = $event->result;
+                    } else {
+                        yield new ChatEvent($event->type, $event->text, $event->toolIndex);
+                    }
                 }
-                if ($control->isClosed()) { return; }
-                if ($result === null) { throw new RuntimeException('Stream ended without a completed provider turn.'); }
+
+                if ($control->isClosed()) {
+                    return;
+                }
+
+                if ($result === null) {
+                    throw new RuntimeException('Stream ended without a completed provider turn.');
+                }
                 $turns[] = $result;
                 $conversation = $resolved->getConversation()->withNewMessage($result->getMessage());
+
                 if ($result->getToolCalls() === []) {
                     yield new ChatEvent('completed', response: $this->responseNormalizer->normalize(new ChatResponse($conversation, $result, $turns, $request)));
+
                     return;
                 }
                 $tools = $this->getExecutableTools($resolved, $round);
+
                 foreach ($result->getToolCalls() as $call) {
                     yield new ChatEvent('tool.started', toolCall: $call);
-                    if ($control->isClosed()) { return; }
+
+                    if ($control->isClosed()) {
+                        return;
+                    }
                     $toolResult = $this->toolExecutor->execute($call, $tools, $registry, $resolved->getToolErrorPolicy());
                     $conversation = $conversation->withNewMessage($toolResult);
                     yield new ChatEvent('tool.completed', toolCall: $call, toolResult: $toolResult);
-                    if ($control->isClosed()) { return; }
+
+                    if ($control->isClosed()) {
+                        return;
+                    }
                 }
                 $resolved = $this->continueAfterTools($resolved, $conversation);
             }

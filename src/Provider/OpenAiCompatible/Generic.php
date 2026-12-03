@@ -17,7 +17,8 @@ readonly class Generic extends AbstractOpenAiCompatible
     /** @param array<string, mixed> $extraBody */
     public function __construct(
         private string|UriInterface $uri,
-        #[SensitiveParameter] string $apiKey,
+        #[SensitiveParameter]
+        string $apiKey,
         ClientInterface $client,
         ?string $id = null,
         array $extraBody = [],

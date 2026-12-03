@@ -23,7 +23,7 @@ class ToolTest extends TestCase
                 ],
                 'required' => ['location'],
             ],
-            callback: fn(array $args) => ['temperature' => 20, 'unit' => 'celsius'],
+            callback: fn (array $args) => ['temperature' => 20, 'unit' => 'celsius'],
         );
 
         $this->assertSame('get_weather', $tool->getName());
@@ -46,7 +46,7 @@ class ToolTest extends TestCase
                     'b' => ['type' => 'number'],
                 ],
             ],
-            callback: fn(array $args) => $args['a'] + $args['b'],
+            callback: fn (array $args) => $args['a'] + $args['b'],
         );
 
         $result = $tool->execute(['a' => 5, 'b' => 3]);
@@ -64,7 +64,7 @@ class ToolTest extends TestCase
                     'query' => ['type' => 'string'],
                 ],
             ],
-            callback: fn(array $args) => 'results',
+            callback: fn (array $args) => 'results',
         );
 
         $json = $tool->jsonSerialize();

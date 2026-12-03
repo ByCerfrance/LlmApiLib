@@ -22,11 +22,13 @@ readonly class UsageRecord
             throw new InvalidArgumentException('A usage record requires an identity.');
         }
         $keys = [];
+
         foreach ($measurements as $measurement) {
             if (!$measurement instanceof Measurement) {
                 throw new InvalidArgumentException('Expected Measurement values.');
             }
             $key = json_encode([$measurement->name, $measurement->unit], JSON_THROW_ON_ERROR);
+
             if (isset($keys[$key])) {
                 throw new InvalidArgumentException('Duplicate metric/unit in usage record.');
             }

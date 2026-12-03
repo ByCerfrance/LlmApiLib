@@ -19,7 +19,7 @@ class JsonContentTest extends TestCase
     public function testGetContent(): void
     {
         $content = new JsonContent(
-            content: new class implements JsonSerializable {
+            content: new class () implements JsonSerializable {
                 private string $foo = 'foo';
                 private string $bar = 'bar';
 
@@ -44,7 +44,7 @@ class JsonContentTest extends TestCase
     public function testJsonSerialize(): void
     {
         $content = new JsonContent(
-            content: new class implements JsonSerializable {
+            content: new class () implements JsonSerializable {
                 private string $foo = 'foo';
                 private string $bar = 'bar';
 

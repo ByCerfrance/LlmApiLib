@@ -28,13 +28,19 @@ readonly class StreamingChatUsage implements StreamingChatInterface
         return new ChatStream(function (StreamControl $control) use ($request): iterable {
             $stream = $this->chat->stream($request);
             $closer = $control->onClose($stream->close(...));
+
             try {
                 foreach ($stream as $event) {
                     if ($event->response !== null) {
-                        foreach ($event->response->getTurns() as $turn) { $this->collector->addTurn($turn); }
+                        foreach ($event->response->getTurns() as $turn) {
+                            $this->collector->addTurn($turn);
+                        }
                     }
                     yield $event;
-                    if ($control->isClosed()) { return; }
+
+                    if ($control->isClosed()) {
+                        return;
+                    }
                 }
             } finally {
                 $stream->close();

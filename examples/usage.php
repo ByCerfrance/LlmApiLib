@@ -19,7 +19,7 @@ use Psr\Http\Message\ResponseInterface;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-$client = new class implements ClientInterface {
+$client = new class () implements ClientInterface {
     #[Override]
     public function sendRequest(RequestInterface $request): ResponseInterface
     {

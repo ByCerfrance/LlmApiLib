@@ -11,8 +11,10 @@ interface ImageResponseInterface
 {
     /** @return non-empty-list<ImageAsset> Generated images. */
     public function getImages(): array;
+
     /** @return TokenUsageInterface Reported per-call usage. */
     public function getUsage(): TokenUsageInterface;
+
     /** @return ImageResult Provider result and execution metadata. */
     public function getResult(): ImageResult;
 }

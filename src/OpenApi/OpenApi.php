@@ -77,12 +77,14 @@ class OpenApi extends AbstractLazyToolCollection
         $this->ensureInitialized();
 
         $tool = $this->get($operationId);
+
         if (!$tool instanceof OpenApiTool) {
             throw new RuntimeException(sprintf('Tool "%s" is not an OpenAPI tool', $operationId));
         }
 
         // 1. Path parameter substitution
         $path = $tool->getPath();
+
         foreach ($tool->getPathParams() as $name => $param) {
             if (!array_key_exists($name, $arguments)) {
                 throw new RuntimeException(sprintf('Missing required path parameter: %s', $name));
@@ -93,6 +95,7 @@ class OpenApi extends AbstractLazyToolCollection
 
         // 2. Query parameters
         $query = [];
+
         foreach ($tool->getQueryParams() as $name => $param) {
             if (array_key_exists($name, $arguments)) {
                 $query[$name] = $arguments[$name];
@@ -102,6 +105,7 @@ class OpenApi extends AbstractLazyToolCollection
 
         // 3. Header parameters
         $extraHeaders = [];
+
         foreach ($tool->getHeaderParams() as $name => $param) {
             if (array_key_exists($name, $arguments)) {
                 $extraHeaders[$name] = (string)$arguments[$name];
@@ -111,12 +115,14 @@ class OpenApi extends AbstractLazyToolCollection
 
         // 4. Build URL
         $url = rtrim($this->resolvedBaseUrl, '/') . $path;
+
         if (!empty($query)) {
             $url .= '?' . http_build_query($query);
         }
 
         // 5. Build body (remaining arguments go to body for POST/PUT/PATCH)
         $body = null;
+
         if (in_array($tool->getMethod(), ['POST', 'PUT', 'PATCH'], true) && !empty($arguments)) {
             $body = json_encode($arguments, JSON_THROW_ON_ERROR);
             $extraHeaders['Content-Type'] = 'application/json';
@@ -181,11 +187,13 @@ class OpenApi extends AbstractLazyToolCollection
             foreach ($methods as $method) {
                 /** @var Operation|null $operation */
                 $operation = $pathItem->$method;
+
                 if (null === $operation) {
                     continue;
                 }
 
                 $operationId = $operation->operationId;
+
                 if (null === $operationId || '' === $operationId) {
                     continue;
                 }
@@ -216,8 +224,10 @@ class OpenApi extends AbstractLazyToolCollection
                 // Body schema (application/json only)
                 $bodySchema = null;
                 $requestBody = $operation->requestBody;
+
                 if (null !== $requestBody) {
                     $jsonContent = $requestBody->content['application/json'] ?? null;
+
                     if (null !== $jsonContent && null !== $jsonContent->schema) {
                         $bodySchema = $this->schemaToArray($jsonContent->schema);
                     }
@@ -293,6 +303,7 @@ class OpenApi extends AbstractLazyToolCollection
         foreach ([$pathParams, $queryParams, $headerParams] as $params) {
             foreach ($params as $name => $param) {
                 $property = $param['schema'];
+
                 if (!empty($param['description'])) {
                     $property['description'] = $param['description'];
                 }
@@ -309,6 +320,7 @@ class OpenApi extends AbstractLazyToolCollection
             foreach ($bodySchema['properties'] as $name => $schema) {
                 $properties[$name] = $schema;
             }
+
             if (isset($bodySchema['required'])) {
                 $required = [...$required, ...$bodySchema['required']];
             }

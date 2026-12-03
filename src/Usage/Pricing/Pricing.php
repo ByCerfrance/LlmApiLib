@@ -20,6 +20,7 @@ readonly class Pricing
         if (trim($currency) === '' || $perTokens < 1) {
             throw new InvalidArgumentException('Pricing requires a currency and positive token unit size.');
         }
+
         foreach ([$input, $output, $cachedInput] as $rate) {
             if ($rate !== null && (!is_finite($rate) || $rate < 0)) {
                 throw new InvalidArgumentException('Rates must be finite, non-negative or unknown.');
@@ -31,6 +32,7 @@ readonly class Pricing
     {
         $input = $usage->getPromptTokens();
         $cached = $usage->getCachedTokens();
+
         if ($input !== null && $cached !== null && $cached > $input) {
             throw new InvalidArgumentException('Cached tokens cannot exceed total input tokens.');
         }

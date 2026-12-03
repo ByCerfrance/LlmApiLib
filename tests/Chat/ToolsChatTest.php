@@ -75,8 +75,16 @@ class ToolsChatTest extends TestCase
     public function testRepeatedInvocationIsCachedButNewIdExecutesAgain(): void
     {
         $executions = 0;
-        $tool = new Tool('calculate', 'Calculate', ['type' => 'object', 'required' => ['n'], 'properties' => ['n' => ['type' => 'integer']]],
-            function (array $args) use (&$executions): string { $executions++; return (string) ($args['n'] * 2); });
+        $tool = new Tool(
+            'calculate',
+            'Calculate',
+            ['type' => 'object', 'required' => ['n'], 'properties' => ['n' => ['type' => 'integer']]],
+            function (array $args) use (&$executions): string {
+                $executions++;
+
+                return (string) ($args['n'] * 2);
+            }
+        );
         [$chat, $provider] = $this->chat([
             $this->toolTurn($this->call('one', '{"n":2}')), $this->toolTurn($this->call('one', '{"n":2}')),
             $this->toolTurn($this->call('two', '{"n":2}')), $this->finalTurn(),
@@ -102,7 +110,11 @@ class ToolsChatTest extends TestCase
     public function testCompletedHistoryCanBeForkedWithoutReplayingTools(): void
     {
         $executions = 0;
-        $tool = new Tool('calculate', 'Calculate', ['type' => 'object'], function () use (&$executions): string { $executions++; return 'done'; });
+        $tool = new Tool('calculate', 'Calculate', ['type' => 'object'], function () use (&$executions): string {
+            $executions++;
+
+            return 'done';
+        });
         [$chat] = $this->chat([
             $this->toolTurn($this->call('one')), $this->finalTurn(),
             $this->toolTurn($this->call('one')), $this->finalTurn(), $this->finalTurn(),
@@ -118,8 +130,16 @@ class ToolsChatTest extends TestCase
     public function testInvalidArgumentsAreReportedBeforeCorrectedCallExecutes(): void
     {
         $executions = 0;
-        $tool = new Tool('calculate', 'Calculate', ['type' => 'object', 'required' => ['n'], 'properties' => ['n' => ['type' => 'integer']]],
-            function () use (&$executions): string { $executions++; return 'done'; });
+        $tool = new Tool(
+            'calculate',
+            'Calculate',
+            ['type' => 'object', 'required' => ['n'], 'properties' => ['n' => ['type' => 'integer']]],
+            function () use (&$executions): string {
+                $executions++;
+
+                return 'done';
+            }
+        );
         [$chat, $provider] = $this->chat([
             $this->toolTurn($this->call('bad', '{"n":"not a number"}')), $this->toolTurn($this->call('good', '{"n":2}')), $this->finalTurn(),
         ]);
@@ -131,8 +151,16 @@ class ToolsChatTest extends TestCase
     public function testNestedEmptyObjectIsNotConfusedWithAnArray(): void
     {
         $executions = 0;
-        $tool = new Tool('calculate', 'Calculate', ['type' => 'object', 'properties' => ['options' => ['type' => 'object', 'properties' => []]], 'required' => ['options']],
-            function () use (&$executions): string { $executions++; return 'done'; });
+        $tool = new Tool(
+            'calculate',
+            'Calculate',
+            ['type' => 'object', 'properties' => ['options' => ['type' => 'object', 'properties' => []]], 'required' => ['options']],
+            function () use (&$executions): string {
+                $executions++;
+
+                return 'done';
+            }
+        );
         [$chat, $provider] = $this->chat([
             $this->toolTurn($this->call('bad', '{"options":[]}')), $this->toolTurn($this->call('good', '{"options":{}}')), $this->finalTurn(),
         ]);
@@ -151,7 +179,11 @@ class ToolsChatTest extends TestCase
     public function testToolFailureIsRecordedAndNotRepeated(): void
     {
         $executions = 0;
-        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): never { $executions++; throw new RuntimeException('private details'); });
+        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): never {
+            $executions++;
+
+            throw new RuntimeException('private details');
+        });
         [$chat, $provider] = $this->chat([$this->toolTurn($this->call('one')), $this->toolTurn($this->call('one')), $this->finalTurn()]);
         $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool), toolErrorPolicy: ToolErrorPolicy::RETURN_ERROR));
         $this->assertSame(1, $executions);
@@ -162,7 +194,7 @@ class ToolsChatTest extends TestCase
 
     public function testStopPolicyStopsAfterValidationFailure(): void
     {
-        $tool = new Tool('calculate', 'Calculate', ['type' => 'object', 'required' => ['n']], fn(): never => $this->fail('Invalid arguments must not execute.'));
+        $tool = new Tool('calculate', 'Calculate', ['type' => 'object', 'required' => ['n']], fn (): never => $this->fail('Invalid arguments must not execute.'));
         [$chat] = $this->chat([$this->toolTurn($this->call('one'))]);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('invalid_arguments');
@@ -172,8 +204,13 @@ class ToolsChatTest extends TestCase
     public function testIterationLimitPreventsTheNextToolRound(): void
     {
         $executions = 0;
-        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): string { $executions++; return 'done'; });
+        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): string {
+            $executions++;
+
+            return 'done';
+        });
         [$chat] = $this->chat([$this->toolTurn($this->call('one')), $this->toolTurn($this->call('two'))]);
+
         try {
             $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool), maxToolIterations: 1));
             $this->fail('Iteration limit should stop execution.');
@@ -194,8 +231,13 @@ class ToolsChatTest extends TestCase
     public function testReusedIdWithDifferentArgumentsIsRejected(): void
     {
         $executions = 0;
-        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): string { $executions++; return 'done'; });
+        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): string {
+            $executions++;
+
+            return 'done';
+        });
         [$chat] = $this->chat([$this->toolTurn($this->call('one', '{"n":1}')), $this->toolTurn($this->call('one', '{"n":2}'))]);
+
         try {
             $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
             $this->fail('Changed arguments must not reuse an invocation ID.');
@@ -208,7 +250,11 @@ class ToolsChatTest extends TestCase
     public function testTwoCallsInOneTurnExecuteSequentially(): void
     {
         $order = [];
-        $tool = new Tool('calculate', 'Calculate', [], function (array $args) use (&$order): string { $order[] = $args['n']; return 'done'; });
+        $tool = new Tool('calculate', 'Calculate', [], function (array $args) use (&$order): string {
+            $order[] = $args['n'];
+
+            return 'done';
+        });
         [$chat, $provider] = $this->chat([$this->toolTurn($this->call('one', '{"n":1}'), $this->call('two', '{"n":2}')), $this->finalTurn()]);
         $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool), parallelToolCalls: true));
         $this->assertSame([1, 2], $order);
@@ -221,12 +267,17 @@ class ToolsChatTest extends TestCase
     {
         $executions = 0;
         $registry = new InvocationRegistry();
-        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): string { $executions++; return 'done'; });
+        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): string {
+            $executions++;
+
+            return 'done';
+        });
         [$chat] = $this->chat([
             $this->toolTurn($this->call('one')), ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503),
             $this->toolTurn($this->call('one')), $this->finalTurn(),
-        ], fn(): InvocationRegistry => $registry);
+        ], fn (): InvocationRegistry => $registry);
         $request = new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool));
+
         try {
             $chat->chat($request);
             $this->fail('The provider should fail after the first invocation.');
@@ -242,8 +293,8 @@ class ToolsChatTest extends TestCase
         $chat = $this->createMock(ChatInterface::class);
         $result = new ChatResult(new AssistantMessage('Delegated result'), new TokenUsage(), FinishReason::STOP, 'test');
         $chat->expects($this->exactly(2))->method('chat')->with('Explain PHP')->willReturn(new ChatResponse(new Conversation(), $result));
-        $array = new ChatTool('delegate', 'Delegate', [], $chat, fn(array $args): string => 'Explain ' . $args['topic']);
-        $named = new ChatTool('delegate', 'Delegate', [], $chat, fn(string $topic): string => 'Explain ' . $topic);
+        $array = new ChatTool('delegate', 'Delegate', [], $chat, fn (array $args): string => 'Explain ' . $args['topic']);
+        $named = new ChatTool('delegate', 'Delegate', [], $chat, fn (string $topic): string => 'Explain ' . $topic);
         $this->assertSame($chat, $named->getChat());
         $this->assertSame('Delegated result', $array->execute(['topic' => 'PHP']));
         $this->assertSame('Delegated result', $named->execute(['topic' => 'PHP', 'unused' => true]));
@@ -251,7 +302,7 @@ class ToolsChatTest extends TestCase
 
     public function testMismatchedToolResultIdIsRejected(): void
     {
-        $tool = new Tool('calculate', 'Calculate', [], fn(): ToolResult => new ToolResult('wrong', 'done'));
+        $tool = new Tool('calculate', 'Calculate', [], fn (): ToolResult => new ToolResult('wrong', 'done'));
         [$chat] = $this->chat([$this->toolTurn($this->call('one'))]);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Tool result ID does not match');
@@ -267,7 +318,7 @@ class ToolsChatTest extends TestCase
         });
         $executor = new ToolExecutor(observer: $observer);
         $registry = new InvocationRegistry();
-        $tools = new ToolCollection(new Tool('calculate', 'Calculate', [], static fn(): string => 'done'));
+        $tools = new ToolCollection(new Tool('calculate', 'Calculate', [], static fn (): string => 'done'));
         $call = new ToolCall('one', 'calculate', []);
         $executor->execute($call, $tools, $registry, ToolErrorPolicy::STOP);
         $executor->execute($call, $tools, $registry, ToolErrorPolicy::STOP);

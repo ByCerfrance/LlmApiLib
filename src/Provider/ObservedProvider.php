@@ -28,17 +28,28 @@ readonly class ObservedProvider implements ChatProviderInterface
     {
         $id = bin2hex(random_bytes(16));
         $this->observer->observe(new ExecutionEvent($id, 'provider.started', $this->getId()));
+
         try {
             $result = $this->provider->complete($request);
         } catch (Throwable $failure) {
             $usage = $failure instanceof ProviderException ? $failure->getReportedUsage() : null;
             $record = UsageRecord::fromTokens($id, $usage ?? new TokenUsage(), $this->getId(), $request->getModel()->getName());
-            $this->observer->observe(new ExecutionEvent($id, 'provider.failed', $this->getId(), $record,
-                $failure instanceof ProviderException ? $failure->getKind()->value : 'unknown'));
+            $this->observer->observe(new ExecutionEvent(
+                $id,
+                'provider.failed',
+                $this->getId(),
+                $record,
+                $failure instanceof ProviderException ? $failure->getKind()->value : 'unknown'
+            ));
+
             throw $failure;
         }
-        $this->observer->observe(new ExecutionEvent($id, 'provider.completed', $this->getId(),
-            UsageRecord::fromTokens($id, $result->getUsage(), $result->getProviderId(), $result->getModelName())));
+        $this->observer->observe(new ExecutionEvent(
+            $id,
+            'provider.completed',
+            $this->getId(),
+            UsageRecord::fromTokens($id, $result->getUsage(), $result->getProviderId(), $result->getModelName())
+        ));
 
         return $result;
     }

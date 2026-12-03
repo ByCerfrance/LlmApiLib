@@ -25,6 +25,7 @@ readonly class ImageUrlContent implements ContentInterface
         }
 
         $tmp = tempnam(sys_get_temp_dir(), 'llm_');
+
         if ($tmp === false) {
             throw new RuntimeException('Unable to create temp file.');
         }
@@ -45,6 +46,7 @@ readonly class ImageUrlContent implements ContentInterface
                 'webp' => imagewebp($image, $tmp, $quality),
                 default => throw new RuntimeException(sprintf('Unsupported image format "%s"', $format)),
             };
+
             if (false === $result) {
                 throw new RuntimeException('Image creation failed');
             }

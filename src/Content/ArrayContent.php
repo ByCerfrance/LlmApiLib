@@ -54,7 +54,7 @@ readonly class ArrayContent implements ContentInterface, IteratorAggregate
     public function jsonSerialize(bool $encapsulated = false): array
     {
         return array_map(
-            fn(ContentInterface $content) => $content->jsonSerialize(true),
+            fn (ContentInterface $content) => $content->jsonSerialize(true),
             $this->contents,
         );
     }
@@ -65,7 +65,7 @@ readonly class ArrayContent implements ContentInterface, IteratorAggregate
         return array_unique(
             array_merge(
                 ...array_map(
-                    fn(ContentInterface $content) => $content->requiredCapabilities(),
+                    fn (ContentInterface $content) => $content->requiredCapabilities(),
                     $this->contents,
                 )
             ),

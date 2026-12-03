@@ -17,13 +17,14 @@ use Psr\Http\Message\ResponseInterface;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-$client = new class implements ClientInterface {
+$client = new class () implements ClientInterface {
     private int $attempts = 0;
 
     #[Override]
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
         echo 'Attempt: ' . ++$this->attempts . PHP_EOL;
+
         return $this->attempts === 1
             ? new Response('', 429, headers: ['Retry-After' => '1'])
             : new Response('{"choices":[{"message":{"role":"assistant","content":"Recovered"},"finish_reason":"stop"}]}');

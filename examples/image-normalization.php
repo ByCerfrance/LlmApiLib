@@ -18,6 +18,7 @@ $path = $argv[1] ?? dirname(__DIR__) . '/tests/Content/image.png';
 $backend = $argv[2] ?? 'auto';
 $localPath = realpath($path);
 $bytes = $localPath === false || !is_file($localPath) ? false : @file_get_contents($localPath);
+
 if ($bytes === false || ($info = @getimagesizefromstring($bytes)) === false) {
     throw new RuntimeException('Supply a readable JPEG, PNG or WebP file.');
 }

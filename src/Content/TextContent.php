@@ -47,7 +47,7 @@ readonly class TextContent implements ContentInterface, Stringable
     public function getContent(): string
     {
         $placeholdersKeys = array_map(
-            fn($key) => sprintf('{%s}', $key),
+            fn ($key) => sprintf('{%s}', $key),
             array_keys($this->placeholders),
         );
         $placeholdersValues = array_values($this->placeholders);

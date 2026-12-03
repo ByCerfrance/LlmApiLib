@@ -32,6 +32,7 @@ readonly class RetryRunner
                 return $operation();
             } catch (Throwable $exception) {
                 $wait = $delay($exception, $attempt);
+
                 if ($wait === null) {
                     throw $exception;
                 }

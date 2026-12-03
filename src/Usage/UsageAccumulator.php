@@ -16,9 +16,12 @@ class UsageAccumulator
         foreach ($record->getMeasurements() as $measurement) {
             $key = json_encode([$measurement->name, $measurement->unit], JSON_THROW_ON_ERROR);
             $previous = $this->totals[$key] ?? new UsageTotal($measurement->name, $measurement->unit);
-            $this->totals[$key] = new UsageTotal($measurement->name, $measurement->unit,
+            $this->totals[$key] = new UsageTotal(
+                $measurement->name,
+                $measurement->unit,
                 $previous->knownValue + ($measurement->value ?? 0),
-                $previous->unknownCount + ($measurement->value === null ? 1 : 0));
+                $previous->unknownCount + ($measurement->value === null ? 1 : 0)
+            );
         }
         $this->recordCount++;
     }

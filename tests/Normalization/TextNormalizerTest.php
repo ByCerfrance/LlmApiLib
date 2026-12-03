@@ -19,6 +19,7 @@ class TextNormalizerTest extends TestCase
     public function testDefaultOptionsPreserveEveryFormat(): void
     {
         $normalizer = new TextNormalizer();
+
         foreach (TextFormat::cases() as $format) {
             foreach ([" \t hello  world \r\n\r\n", ' { "value": 1.00 } ', ''] as $text) {
                 self::assertSame($text, $normalizer->normalize($text, $format));
@@ -46,6 +47,7 @@ class TextNormalizerTest extends TestCase
     {
         self::assertTrue(json_validate($input));
         $normalizer = new TextNormalizer(minifyJson: true, trimText: true, collapseSpaces: true);
+
         foreach (TextFormat::cases() as $format) {
             $actual = $normalizer->normalize($input, $format);
             self::assertSame($format === TextFormat::MARKDOWN ? $input : $expected, $actual);
@@ -73,6 +75,7 @@ class TextNormalizerTest extends TestCase
     public function testNonPlainTextIsPreserved(string $text): void
     {
         $normalizer = new TextNormalizer(true, true, true, true, 0, true);
+
         foreach ([TextFormat::UNKNOWN, TextFormat::JSON] as $format) {
             self::assertSame($text, $normalizer->normalize($text, $format));
         }

@@ -36,9 +36,11 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
         if (($maxWidth !== null && $maxWidth < 1) || ($maxHeight !== null && $maxHeight < 1)) {
             throw new InvalidArgumentException('Maximum image dimensions must be positive.');
         }
+
         if ($quality !== null && ($quality < 0 || $quality > 100)) {
             throw new InvalidArgumentException('Image quality must be between 0 and 100.');
         }
+
         if ($format !== null && !in_array($format, ['jpeg', 'png', 'webp'], true)) {
             throw new InvalidArgumentException('Image output format must be jpeg, png or webp.');
         }
@@ -50,28 +52,35 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
     public function normalize(ImageAsset|ImageContent|ImageUrlContent $image): ImageAsset|ImageContent|ImageUrlContent
     {
         $extension = $this->getExtensionName();
+
         if (!extension_loaded($extension)) {
             throw new RuntimeException(sprintf('The %s extension is required to use %s.', $extension, static::class));
         }
+
         if (!in_array($image::class, [ImageAsset::class, ImageContent::class, ImageUrlContent::class], true)) {
             return $image;
         }
+
         if (isset($this->normalized[$image])) {
             return $image;
         }
+
         if (isset($this->results[$image])) {
             return $this->results[$image];
         }
+
         if ($image instanceof ImageContent) {
             $asset = $this->normalize($image->image);
 
             return $asset === $image->image ? $image : $this->remember($image, new ImageContent($asset));
         }
         $bytes = $this->getBytes($image);
+
         if ($bytes === null) {
             return $image;
         }
         $info = @getimagesizefromstring($bytes);
+
         if ($info === false || $info[0] < 1 || $info[1] < 1) {
             throw new RuntimeException('Unable to read valid image dimensions.');
         }
@@ -88,10 +97,12 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
         $scale = min(1, ($this->maxWidth ?? $sourceWidth) / $sourceWidth, ($this->maxHeight ?? $sourceHeight) / $sourceHeight);
         $width = max(1, (int) floor($sourceWidth * $scale));
         $height = max(1, (int) floor($sourceHeight * $scale));
+
         if ($width === $sourceWidth && $height === $sourceHeight && $format === $sourceFormat && ($this->quality === null || $format === 'png')) {
             return $image;
         }
         $output = $this->encode($bytes, $width, $height, $format, $orientation);
+
         if ($output === '') {
             throw new RuntimeException('Image normalization produced empty data.');
         }
@@ -132,13 +143,16 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
         } else {
             $url = (string) $image->getUrl();
         }
+
         if (strncasecmp($url, 'data:', 5) !== 0) {
             return null;
         }
+
         if (!preg_match('~^data:image/[a-z0-9.+-]+;base64,(.*)$~isD', $url, $matches)) {
             throw new RuntimeException('Expected a base64 image data URL.');
         }
         $bytes = base64_decode($matches[1], true);
+
         if ($bytes === false || $bytes === '') {
             throw new RuntimeException('Invalid or empty base64 image data.');
         }
@@ -164,6 +178,7 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
                 $size = unpack('Vsize', substr($bytes, $offset + 4, 4))['size'];
                 $chunkLength = $size + 8 + ($size % 2);
             }
+
             if ($type === 'acTL' || $type === 'ANIM' || $type === 'ANMF') {
                 throw new RuntimeException('Animated images cannot be normalized without losing frames.');
             }

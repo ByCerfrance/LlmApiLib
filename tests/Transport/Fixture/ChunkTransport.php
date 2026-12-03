@@ -14,12 +14,15 @@ class ChunkTransport implements StreamingTransportInterface
 {
     public array $requests = [];
 
-    public function __construct(private array $responses) {}
+    public function __construct(private array $responses)
+    {
+    }
 
     #[Override]
     public function open(RequestInterface $request): StreamingResponseInterface
     {
         $this->requests[] = $request;
+
         return array_shift($this->responses) ?? throw new RuntimeException('Unexpected extra stream attempt.');
     }
 }

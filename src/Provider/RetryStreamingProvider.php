@@ -19,7 +19,10 @@ readonly class RetryStreamingProvider implements StreamingChatProviderInterface
     }
 
     #[Override]
-    public function getId(): string { return $this->provider->getId(); }
+    public function getId(): string
+    {
+        return $this->provider->getId();
+    }
 
     #[Override]
     public function complete(ProviderChatRequestInterface $request): ChatResultInterface
@@ -36,12 +39,19 @@ readonly class RetryStreamingProvider implements StreamingChatProviderInterface
                 foreach ($this->provider->stream($request, $control) as $event) {
                     $emitted = true;
                     yield $event;
-                    if ($control->isClosed()) { return; }
+
+                    if ($control->isClosed()) {
+                        return;
+                    }
                 }
+
                 return;
             } catch (ProviderException $failure) {
                 $delay = $this->policy->delay($attempt, $failure);
-                if ($emitted || $control->isClosed() || $delay === null) { throw $failure; }
+
+                if ($emitted || $control->isClosed() || $delay === null) {
+                    throw $failure;
+                }
                 $this->runner->wait($delay);
             }
         }

@@ -40,9 +40,11 @@ class FailoverProvider implements ChatProviderInterface
     public function complete(ProviderChatRequestInterface $request): ChatResultInterface
     {
         $last = null;
+
         if (count($this->providers) > 1 && $this->hasOpaqueContinuation($request)) {
             throw new InvalidArgumentException('Opaque continuation requires a pinned provider; ordered failover cannot transfer it.');
         }
+
         foreach ($this->providers as $provider) {
             try {
                 return $provider->complete($request);
@@ -63,6 +65,7 @@ class FailoverProvider implements ChatProviderInterface
             if ($message instanceof ProviderAssistantMessage) {
                 return true;
             }
+
             if ($message instanceof AssistantMessage) {
                 foreach ($message->getToolCalls() as $call) {
                     if ($call->additionalFields !== null && $call->additionalFields !== []) {

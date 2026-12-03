@@ -25,20 +25,33 @@ class SseDecoder
     public function feed(string $chunk): array
     {
         $this->buffer .= $chunk;
+
         if ($this->first) {
-            if (strlen($this->buffer) < 3) { return []; }
+            if (strlen($this->buffer) < 3) {
+                return [];
+            }
             $this->first = false;
-            if (str_starts_with($this->buffer, "\xEF\xBB\xBF")) { $this->buffer = substr($this->buffer, 3); }
+
+            if (str_starts_with($this->buffer, "\xEF\xBB\xBF")) {
+                $this->buffer = substr($this->buffer, 3);
+            }
         }
         $events = [];
         while (preg_match('/\r\n|\r|\n/', $this->buffer, $match, PREG_OFFSET_CAPTURE)) {
             $separator = $match[0][0];
             $offset = $match[0][1];
-            if ($separator === "\r" && $offset === strlen($this->buffer) - 1) { break; }
+
+            if ($separator === "\r" && $offset === strlen($this->buffer) - 1) {
+                break;
+            }
             $line = substr($this->buffer, 0, $offset);
             $this->buffer = substr($this->buffer, $offset + strlen($separator));
             $this->size += strlen($line);
-            if ($this->size > $this->maxEventBytes) { throw new RuntimeException('SSE event exceeds configured size limit.'); }
+
+            if ($this->size > $this->maxEventBytes) {
+                throw new RuntimeException('SSE event exceeds configured size limit.');
+            }
+
             if ($line === '') {
                 if ($this->data !== []) {
                     $events[] = new SseEvent(implode("\n", $this->data), $this->event ?: 'message', $this->id, $this->retry);
@@ -48,9 +61,15 @@ class SseDecoder
                 $this->size = 0;
                 continue;
             }
-            if ($line[0] === ':') { continue; }
+
+            if ($line[0] === ':') {
+                continue;
+            }
             [$field, $value] = array_pad(explode(':', $line, 2), 2, '');
-            if (str_starts_with($value, ' ')) { $value = substr($value, 1); }
+
+            if (str_starts_with($value, ' ')) {
+                $value = substr($value, 1);
+            }
             match ($field) {
                 'data' => $this->data[] = $value,
                 'event' => $this->event = $value,
@@ -59,7 +78,11 @@ class SseDecoder
                 default => null,
             };
         }
-        if ($this->size + strlen($this->buffer) > $this->maxEventBytes) { throw new RuntimeException('SSE event exceeds configured size limit.'); }
+
+        if ($this->size + strlen($this->buffer) > $this->maxEventBytes) {
+            throw new RuntimeException('SSE event exceeds configured size limit.');
+        }
+
         return $events;
     }
 
@@ -69,6 +92,7 @@ class SseDecoder
         foreach ($chunks as $chunk) {
             yield from $this->feed($chunk);
         }
+
         if (str_ends_with($this->buffer, "\r")) {
             yield from $this->feed("\n");
         }

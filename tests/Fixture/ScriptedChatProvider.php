@@ -61,6 +61,7 @@ class ScriptedChatProvider implements ChatProviderInterface
     {
         $this->requests[] = $request;
         $next = array_shift($this->script) ?? throw new LogicException('No scripted turn left.');
+
         if ($next instanceof Throwable) {
             throw $next;
         }

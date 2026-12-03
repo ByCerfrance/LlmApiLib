@@ -31,7 +31,7 @@ readonly class MessageFactory
             $role === RoleEnum::ASSISTANT => new AssistantMessage(
                 content: $content,
                 toolCalls: array_map(
-                    fn(array $tc) => ToolCall::fromArray($tc),
+                    fn (array $tc) => ToolCall::fromArray($tc),
                     $messageData['tool_calls'] ?? [],
                 ),
             ),

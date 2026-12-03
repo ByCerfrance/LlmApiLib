@@ -29,7 +29,7 @@ class ToolCollectionTest extends TestCase
             name: $name,
             description: "Tool $name",
             parameters: ['type' => 'object'],
-            callback: fn(array $args) => "Result from $name",
+            callback: fn (array $args) => "Result from $name",
         );
     }
 
@@ -76,7 +76,7 @@ class ToolCollectionTest extends TestCase
             name: 'calculator',
             description: 'Calculate',
             parameters: ['type' => 'object'],
-            callback: fn(array $args) => $args['a'] * $args['b'],
+            callback: fn (array $args) => $args['a'] * $args['b'],
         );
 
         $collection = new ToolCollection($tool);
@@ -101,6 +101,7 @@ class ToolCollectionTest extends TestCase
         $collection = new ToolCollection($tool1, $tool2);
 
         $names = [];
+
         foreach ($collection as $tool) {
             $names[] = $tool->getName();
         }
@@ -126,13 +127,13 @@ class ToolCollectionTest extends TestCase
             name: 'same_name',
             description: 'First',
             parameters: [],
-            callback: fn() => 'first',
+            callback: fn () => 'first',
         );
         $tool2 = new Tool(
             name: 'same_name',
             description: 'Second',
             parameters: [],
-            callback: fn() => 'second',
+            callback: fn () => 'second',
         );
 
         $collection = new ToolCollection($tool1, $tool2);

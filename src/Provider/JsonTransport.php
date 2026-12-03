@@ -46,9 +46,14 @@ readonly class JsonTransport
         try {
             $response = $this->client->sendRequest($request);
         } catch (ClientExceptionInterface $failure) {
-            throw new ProviderException(sprintf('Transport failure for provider "%s".', $provider), previous: $failure,
-                kind: FailureKind::TRANSPORT, providerId: $provider);
+            throw new ProviderException(
+                sprintf('Transport failure for provider "%s".', $provider),
+                previous: $failure,
+                kind: FailureKind::TRANSPORT,
+                providerId: $provider
+            );
         }
+
         if ($response->getStatusCode() < 200 || $response->getStatusCode() >= 300) {
             throw ProviderException::fromResponse($provider, $response);
         }
@@ -65,12 +70,22 @@ readonly class JsonTransport
         try {
             $data = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $failure) {
-            throw new ProviderException('The provider returned invalid JSON.', previous: $failure, kind: FailureKind::INVALID_RESPONSE,
-                requestId: $response->getHeaderLine('x-request-id') ?: null, providerId: $provider);
+            throw new ProviderException(
+                'The provider returned invalid JSON.',
+                previous: $failure,
+                kind: FailureKind::INVALID_RESPONSE,
+                requestId: $response->getHeaderLine('x-request-id') ?: null,
+                providerId: $provider
+            );
         }
+
         if (!is_array($data)) {
-            throw new ProviderException('Expected a JSON response object.', kind: FailureKind::INVALID_RESPONSE,
-                requestId: $response->getHeaderLine('x-request-id') ?: null, providerId: $provider);
+            throw new ProviderException(
+                'Expected a JSON response object.',
+                kind: FailureKind::INVALID_RESPONSE,
+                requestId: $response->getHeaderLine('x-request-id') ?: null,
+                providerId: $provider
+            );
         }
 
         return $data;

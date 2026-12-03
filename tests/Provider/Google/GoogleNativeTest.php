@@ -134,7 +134,8 @@ class GoogleNativeTest extends TestCase
         $client = $this->client([$this->native('answer')], $requests);
         (new Chat(new GoogleNative('key', $client), new Model('text', [Capability::TEXT])))->chat(
             new ChatRequest(new Conversation([new UserMessage(new ArrayContent(
-                new TextContent('## Instructions', format: TextFormat::MARKDOWN), new RawJsonContent($json),
+                new TextContent('## Instructions', format: TextFormat::MARKDOWN),
+                new RawJsonContent($json),
             ))])),
         );
         self::assertSame([
@@ -156,7 +157,7 @@ class GoogleNativeTest extends TestCase
         $this->assertCount(4, $edited->toConversation());
         $this->assertCount(6, $a->toConversation());
         $this->assertCount(6, $b->toConversation());
-        $this->assertSame([1, 3, 5, 5], array_map(static fn(array $entry): int => count($entry['body']['contents']), $requests));
+        $this->assertSame([1, 3, 5, 5], array_map(static fn (array $entry): int => count($entry['body']['contents']), $requests));
         $this->assertSame($requests[2]['body']['contents'][3], $requests[3]['body']['contents'][3]);
         $this->assertSame('signed-edited', $requests[3]['body']['contents'][3]['parts'][1]['thoughtSignature']);
         $this->assertSame(base64_encode('edited'), $requests[3]['body']['contents'][3]['parts'][1]['inlineData']['data']);
@@ -180,6 +181,7 @@ class GoogleNativeTest extends TestCase
         $provider = new GoogleNative('key', $this->client([$this->native('initial')], $requests));
         $response = (new Chat($provider, new Model('gemini-3.1-flash-image')))->chat('Draw');
         $request = new ChatRequest($response->toConversation()->withNewMessage('Edit'));
+
         try {
             (new Chat($provider, new Model('other-model')))->chat($request);
             $this->fail('Cross-model continuation must fail.');
@@ -234,11 +236,13 @@ class GoogleNativeTest extends TestCase
             $body = json_decode((string) $this->native('output')->getBody(), true, flags: JSON_THROW_ON_ERROR);
             $body['usageMetadata'] = $metadata;
             $failureExpected = str_ends_with($path, 'failure');
+
             if ($failureExpected) {
                 $body['candidates'] = [['finishReason' => 'SAFETY']];
             }
             $provider = new GoogleNative('key', $this->client([new Response(json_encode($body, JSON_THROW_ON_ERROR))], $requests));
             $model = new Model('model');
+
             try {
                 $result = str_starts_with($path, 'chat')
                     ? $provider->complete(new ProviderChatRequest($model, new ChatRequest(new Conversation(['Draw']))))
@@ -253,6 +257,7 @@ class GoogleNativeTest extends TestCase
             }
             $this->assertSame($expected, [$usage->getPromptTokens(), $usage->getCompletionTokens(), $usage->getTotalTokens(), $usage->getCachedTokens()], $path);
             $cost = (new Pricing('USD', input: 1, output: 2, cachedInput: 1))->estimate($usage);
+
             if ($expected[0] === null || $expected[1] === null) {
                 $this->assertNull($cost->amount, $path);
             } else {
@@ -265,7 +270,7 @@ class GoogleNativeTest extends TestCase
     {
         foreach (['chat', 'image'] as $path) {
             $client = $this->createMock(ClientInterface::class);
-            $timeout = new class('Timeout') extends RuntimeException implements NetworkExceptionInterface {
+            $timeout = new class ('Timeout') extends RuntimeException implements NetworkExceptionInterface {
                 #[Override]
                 public function getRequest(): RequestInterface
                 {
@@ -275,6 +280,7 @@ class GoogleNativeTest extends TestCase
             $client->expects($this->once())->method('sendRequest')->willThrowException($timeout);
             $provider = new GoogleNative('key', $client);
             $model = new Model('model');
+
             try {
                 if ($path === 'chat') {
                     $provider->complete(new ProviderChatRequest($model, new ChatRequest(new Conversation(['Draw']))));
@@ -294,6 +300,7 @@ class GoogleNativeTest extends TestCase
     public static function invalidNativeUsageCounters(): iterable
     {
         yield 'invalid metadata' => ['invalid'];
+
         foreach (['promptTokenCount', 'candidatesTokenCount', 'totalTokenCount', 'cachedContentTokenCount', 'thoughtsTokenCount'] as $key) {
             foreach ([-1, '196', 1.5, true, []] as $value) {
                 yield $key . ' ' . get_debug_type($value) => [[$key => $value]];
@@ -310,11 +317,13 @@ class GoogleNativeTest extends TestCase
             $body = json_decode((string) $this->native('output')->getBody(), true, flags: JSON_THROW_ON_ERROR);
             $body['usageMetadata'] = $metadata;
             $refused = str_ends_with($path, 'failure');
+
             if ($refused) {
                 $body['candidates'] = [['finishReason' => 'SAFETY']];
             }
             $provider = new GoogleNative('key', $this->client([new Response(json_encode($body, JSON_THROW_ON_ERROR))], $requests));
             $model = new Model('model');
+
             try {
                 if (str_starts_with($path, 'chat')) {
                     $provider->complete(new ProviderChatRequest($model, new ChatRequest(new Conversation(['Draw']))));
@@ -335,8 +344,16 @@ class GoogleNativeTest extends TestCase
         $call = new Response('{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"id":"native-id","name":"work","args":{"options":{}}},"thoughtSignature":"signed-tool"}]},"finishReason":"STOP"}]}');
         $chat = new Chat(new GoogleNative('key', $this->client([$call, $this->native('done')], $requests)), new Model('model'));
         $executions = 0;
-        $tool = new Tool('work', 'Work', ['type' => 'object', 'properties' => ['options' => ['type' => 'object']]],
-            function () use (&$executions): string { $executions++; return 'completed'; });
+        $tool = new Tool(
+            'work',
+            'Work',
+            ['type' => 'object', 'properties' => ['options' => ['type' => 'object']]],
+            function () use (&$executions): string {
+                $executions++;
+
+                return 'completed';
+            }
+        );
         $chat->chat(new ChatRequest(new Conversation(['Work']), tools: new ToolCollection($tool)));
         $this->assertSame(1, $executions);
         $this->assertSame('signed-tool', $requests[1]['body']['contents'][1]['parts'][0]['thoughtSignature']);
@@ -457,6 +474,7 @@ class GoogleNativeTest extends TestCase
         $requests = [];
         $text = new Response('{"candidates":[{"content":{"role":"model","parts":[{"text":"No image"}]},"finishReason":"STOP"}]}');
         $generator = new ImageGenerator(new GoogleNative('key', $this->client([$text], $requests)), new Model('gemini-3.1-flash-image'));
+
         try {
             $generator->generate('Draw');
             $this->fail('A response without image must fail.');
@@ -480,12 +498,15 @@ class GoogleNativeTest extends TestCase
             ImageAsset::fromLocalFile(__DIR__ . '/../../Content/image.png', 'image/png'),
             ImageAsset::fromBytes('second reference', 'image/webp'),
         ], 0, $count);
-        $generator = new ImageGenerator(new GoogleNative('key', $this->client([$this->native('edited')], $requests)),
-            new Model('gemini-3.1-flash-lite-image', [Capability::VISION, Capability::IMAGE_OUTPUT]));
+        $generator = new ImageGenerator(
+            new GoogleNative('key', $this->client([$this->native('edited')], $requests)),
+            new Model('gemini-3.1-flash-lite-image', [Capability::VISION, Capability::IMAGE_OUTPUT])
+        );
         $response = $generator->generate(new ImageRequest('Use the supplied images', images: $images, aspectRatio: '1:1'));
         $parts = $requests[0]['body']['contents'][0]['parts'];
         $this->assertCount($count + 1, $parts);
         $this->assertSame(['text' => 'Use the supplied images'], $parts[0]);
+
         foreach ($images as $index => $image) {
             $this->assertSame(['inlineData' => ['mimeType' => $image->mimeType, 'data' => base64_encode($image->getBytes())]], $parts[$index + 1]);
         }
@@ -516,6 +537,7 @@ class GoogleNativeTest extends TestCase
         $requests = [];
         $response = new Response(json_encode([...$body, 'usageMetadata' => ['totalTokenCount' => 12]], JSON_THROW_ON_ERROR));
         $generator = new ImageGenerator(new GoogleNative('key', $this->client([$response], $requests)), new Model('gemini-3.1-flash-image'));
+
         try {
             $generator->generate(new ImageRequest('Edit', images: [ImageAsset::fromBytes('input', 'image/png')]));
             $this->fail('An interrupted generation must fail.');
@@ -551,6 +573,7 @@ class GoogleNativeTest extends TestCase
     {
         $requests = [];
         $chat = new Chat(new GoogleNative('key', $this->client([new Response(json_encode($body, JSON_THROW_ON_ERROR))], $requests)), new Model('model'));
+
         try {
             $chat->chat('Hello');
             $this->fail('A refused chat without answer must fail.');
@@ -576,9 +599,11 @@ class GoogleNativeTest extends TestCase
             static function (RequestInterface $request) use (&$responses, &$requests): ResponseInterface {
                 $requests[] = ['uri' => (string) $request->getUri(), 'key' => $request->getHeaderLine('x-goog-api-key'),
                     'authorization' => $request->getHeaderLine('Authorization'), 'body' => json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR)];
+
                 return array_shift($responses);
             },
         );
+
         return $client;
     }
 }

@@ -30,6 +30,7 @@ readonly class ResponseNormalizer implements ResponseNormalizerInterface
     {
         $result = $response->getResult();
         $message = $this->messageNormalizer->normalize($result->getMessage(), preserveNative: false);
+
         if ($message === $result->getMessage()) {
             return $response;
         }

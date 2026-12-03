@@ -65,6 +65,7 @@ readonly class ChatResponse implements ChatResponseInterface
     {
         $content = $this->result->getMessage()->getContent();
         $texts = [];
+
         foreach ($content instanceof ArrayContent ? $content : [$content] as $part) {
             if ($part instanceof TextContent || $part instanceof RawJsonContent) {
                 $texts[] = $part->getContent();
@@ -83,7 +84,7 @@ readonly class ChatResponse implements ChatResponseInterface
     #[Override]
     public function getUsage(): TokenUsageInterface
     {
-        return TokenUsage::sum(...array_map(static fn(ChatResultInterface $turn): TokenUsageInterface => $turn->getUsage(), $this->getTurns()));
+        return TokenUsage::sum(...array_map(static fn (ChatResultInterface $turn): TokenUsageInterface => $turn->getUsage(), $this->getTurns()));
     }
 
     #[Override]

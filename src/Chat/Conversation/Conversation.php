@@ -19,6 +19,7 @@ readonly class Conversation implements ConversationInterface
     public function __construct(iterable $messages = [])
     {
         $normalized = [];
+
         foreach ($messages as $message) {
             $normalized[] = $this->normalizeMessage($message);
         }

@@ -89,9 +89,10 @@ class ChatTest extends TestCase
         $this->assertSame(['Reply in French.', 'Explain crop rotation.', 'Answer 1', 'Give an example.'], $this->contents($provider->requests[1]));
         $this->assertSame(['Reply in French.', 'Explain crop rotation.', 'Answer 1', 'Summarize instead.'], $this->contents($provider->requests[2]));
         $this->assertSame([RoleEnum::SYSTEM, RoleEnum::USER, RoleEnum::ASSISTANT, RoleEnum::USER], array_map(
-            static fn($message): RoleEnum => $message->getRole(),
+            static fn ($message): RoleEnum => $message->getRole(),
             iterator_to_array($provider->requests[1]->getRequest()->getConversation(), false),
         ));
+
         foreach ($provider->requests as $sent) {
             $this->assertSame('requested-model', $sent->getModel()->getName());
             $this->assertSame(250, $sent->getRequest()->getMaxTokens());
@@ -149,8 +150,10 @@ class ChatTest extends TestCase
 
     public function testGetTextJoinsTextPartsAndIgnoresOtherContents(): void
     {
-        $result = static fn($content): ChatResponse => new ChatResponse(new Conversation(),
-            new ChatResult(new AssistantMessage($content), new TokenUsage(), FinishReason::STOP, 'test'));
+        $result = static fn ($content): ChatResponse => new ChatResponse(
+            new Conversation(),
+            new ChatResult(new AssistantMessage($content), new TokenUsage(), FinishReason::STOP, 'test')
+        );
         $this->assertSame('Hello', $result('Hello')->getText());
         $this->assertSame('Hello world', $result(new ArrayContent('Hello ', new ImageUrlContent('https://example.test/a.png'), 'world'))->getText());
         $this->assertNull($result(null)->getText());
@@ -263,8 +266,13 @@ class ChatTest extends TestCase
 
     public function testRequiredCapabilities(): void
     {
-        $request = new ChatRequest(new Conversation(['Hi']), reasoningEffort: ReasoningEffort::LOW, tools: new ToolCollection(),
-            toolChoice: ToolChoice::AUTO, outputModalities: [OutputModality::TEXT, OutputModality::IMAGE]);
+        $request = new ChatRequest(
+            new Conversation(['Hi']),
+            reasoningEffort: ReasoningEffort::LOW,
+            tools: new ToolCollection(),
+            toolChoice: ToolChoice::AUTO,
+            outputModalities: [OutputModality::TEXT, OutputModality::IMAGE]
+        );
         $this->assertSame([Capability::TEXT, Capability::IMAGE_OUTPUT, Capability::REASONING, Capability::TOOLS], $request->requiredCapabilities());
         $this->assertSame([Capability::TEXT], (new ChatRequest(new Conversation(['Hi'])))->requiredCapabilities());
     }
@@ -273,7 +281,7 @@ class ChatTest extends TestCase
     private function historyContents(ChatResponse $response): array
     {
         return array_map(
-            static fn($message): string => (string) $message->getContent(),
+            static fn ($message): string => (string) $message->getContent(),
             iterator_to_array($response->toConversation(), false),
         );
     }
@@ -282,7 +290,7 @@ class ChatTest extends TestCase
     private function contents(ProviderChatRequestInterface $request): array
     {
         return array_map(
-            static fn($message): string => (string) $message->getContent(),
+            static fn ($message): string => (string) $message->getContent(),
             iterator_to_array($request->getRequest()->getConversation(), false),
         );
     }

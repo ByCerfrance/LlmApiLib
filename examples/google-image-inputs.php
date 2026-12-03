@@ -28,7 +28,7 @@ $reference = $live
         getenv('REFERENCE_MIME') ?: throw new RuntimeException('Set REFERENCE_MIME, for example image/png.'),
     )
     : new ImageAsset('image/png', $fixture);
-$client = $live ? new CurlAdapter() : new class($fixture) implements ClientInterface {
+$client = $live ? new CurlAdapter() : new class ($fixture) implements ClientInterface {
     public function __construct(private string $fixture)
     {
     }
@@ -38,6 +38,7 @@ $client = $live ? new CurlAdapter() : new class($fixture) implements ClientInter
     {
         $body = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
         echo 'Inline image inputs: ' . (count($body['contents'][0]['parts']) - 1) . PHP_EOL;
+
         return new Response(json_encode([
             'candidates' => [['content' => ['role' => 'model', 'parts' => [
                 ['inlineData' => ['mimeType' => 'image/png', 'data' => $this->fixture]],
@@ -46,19 +47,24 @@ $client = $live ? new CurlAdapter() : new class($fixture) implements ClientInter
         ], JSON_THROW_ON_ERROR));
     }
 };
-$generator = new ImageGenerator(new GoogleNative($key, $client),
-    new Model(getenv('GOOGLE_IMAGE_MODEL') ?: 'gemini-3.1-flash-lite-image'));
+$generator = new ImageGenerator(
+    new GoogleNative($key, $client),
+    new Model(getenv('GOOGLE_IMAGE_MODEL') ?: 'gemini-3.1-flash-lite-image')
+);
 
 // Reference-guided generation: the prompt explains how to use each ordered input.
 $first = $generator->generate(new ImageRequest(
     'Draw a tiger sewing. Use the supplied image for rounded shapes and bold line style, not its subject.',
-    aspectRatio: '1:1', images: [$reference],
+    aspectRatio: '1:1',
+    images: [$reference],
 ));
 // One-shot editing: supply the generated inline asset as a new input.
 $edited = $generator->generate(new ImageRequest(
     'Simplify the furniture in this image while keeping the character and activity.',
-    aspectRatio: '1:1', images: [$first->getImages()[0]],
+    aspectRatio: '1:1',
+    images: [$first->getImages()[0]],
 ));
+
 foreach (['generated' => $first, 'edited' => $edited] as $label => $response) {
     foreach ($response->getImages() as $image) {
         echo sprintf('%s: %s, %d bytes', $label, $image->mimeType, strlen($image->getBytes() ?? '')) . PHP_EOL;

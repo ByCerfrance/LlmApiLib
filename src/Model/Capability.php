@@ -40,7 +40,7 @@ enum Capability: string
         $value = explode($separator, $value);
         $value = array_map('trim', $value);
         $value = array_unique(array_filter($value));
-        $value = array_map(fn(string $v) => self::from($v), $value);
+        $value = array_map(fn (string $v) => self::from($v), $value);
 
         return array_values($value);
     }

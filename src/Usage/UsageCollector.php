@@ -32,12 +32,14 @@ class UsageCollector
             throw new InvalidArgumentException('Do not mix provider-attempt and chat-response accounting in one collector.');
         }
         $this->boundary = $boundary;
+
         if (!$this->retainDetails) {
             $this->compact->add($record);
 
             return;
         }
         $known = $this->records[$record->id] ?? null;
+
         if ($known !== null && $known != $record) {
             throw new InvalidArgumentException('A usage identity cannot describe different consumption.');
         }
@@ -60,6 +62,7 @@ class UsageCollector
             return $this->compact->snapshot();
         }
         $accumulator = new UsageAccumulator();
+
         foreach ($this->records as $record) {
             $accumulator->add($record);
         }

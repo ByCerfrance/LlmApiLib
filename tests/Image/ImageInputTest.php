@@ -75,6 +75,7 @@ class ImageInputTest extends TestCase
     public function testLocalFileIsReadLazilyAndNotCached(): void
     {
         $path = tempnam(sys_get_temp_dir(), 'image-input-');
+
         try {
             $image = ImageAsset::fromLocalFile($path, 'image/png');
             new ImageRequest('Edit', images: [$image]);
@@ -101,6 +102,7 @@ class ImageInputTest extends TestCase
     public function testEmptyLocalFileFailsWhenRead(): void
     {
         $path = tempnam(sys_get_temp_dir(), 'image-input-');
+
         try {
             $image = ImageAsset::fromLocalFile($path, 'image/png');
             $this->expectException(RuntimeException::class);

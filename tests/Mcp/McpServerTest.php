@@ -68,6 +68,7 @@ class McpServerTest extends TestCase
             ->method('request')
             ->willReturnCallback(function (string $body) use (&$requestResponses, &$capturedRequests): string {
                 $capturedRequests[] = $body;
+
                 return array_shift($requestResponses);
             });
 

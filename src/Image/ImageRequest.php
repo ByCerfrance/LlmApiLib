@@ -24,17 +24,21 @@ readonly class ImageRequest implements ImageRequestInterface
         if (trim($prompt) === '' || $count < 1) {
             throw new InvalidArgumentException('Image requests require a prompt and positive count.');
         }
+
         foreach ($options as $key => $value) {
             if (!is_string($key) || !is_scalar($value) || in_array($key, ['model', 'prompt', 'n', 'stream'], true)) {
                 throw new InvalidArgumentException('Invalid or reserved image option.');
             }
         }
+
         if ($aspectRatio !== null && !preg_match('/^[1-9]\d*:[1-9]\d*$/', $aspectRatio)) {
             throw new InvalidArgumentException('An aspect ratio must look like "16:9".');
         }
+
         if (!array_is_list($images)) {
             throw new InvalidArgumentException('Image inputs must be an ordered list.');
         }
+
         foreach ($images as $image) {
             if (!$image instanceof ImageAsset || ($image->base64 === null && $image->localPath === null) || $image->url !== null
                 || ($image->base64 !== null && $image->getBytes() === '')

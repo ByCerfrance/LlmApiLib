@@ -27,6 +27,7 @@ readonly class GoogleChatBuilder implements BuilderInterface
         }
         $payload = $value->jsonSerialize();
         $thinking = $payload['extra_body']['google']['thinking_config'] ?? null;
+
         if (isset($payload['reasoning_effort']) && is_array($thinking)
             && (isset($thinking['thinking_level']) || isset($thinking['thinking_budget']))) {
             throw new InvalidArgumentException('Configure reasoning_effort or Google thinking level/budget, not both.');

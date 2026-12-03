@@ -145,11 +145,13 @@ class ProviderException extends RuntimeException
         if ($retryAfter === '') {
             return null;
         }
+
         if (ctype_digit($retryAfter)) {
             $seconds = min((float) intdiv(PHP_INT_MAX, 1000000), (float) $retryAfter);
 
             return (int) $seconds * 1000;
         }
+
         if (($date = strtotime($retryAfter)) !== false) {
             return (int) min(intdiv(PHP_INT_MAX, 1000000), max(0, $date - time())) * 1000;
         }
@@ -161,9 +163,11 @@ class ProviderException extends RuntimeException
     private static function errorCode(array $data): ?string
     {
         $error = $data['error'] ?? null;
+
         if (!is_array($error)) {
             return null;
         }
+
         // OpenAI-style string code first, then the Google-style status.
         foreach ([$error['code'] ?? null, $error['status'] ?? null] as $code) {
             if (is_string($code) && $code !== '') {
@@ -178,10 +182,12 @@ class ProviderException extends RuntimeException
     private static function reportedUsage(array $data): ?TokenUsage
     {
         $usage = $data['usage'] ?? null;
+
         if (!is_array($usage)) {
             return null;
         }
         $values = [];
+
         foreach (['prompt_tokens', 'completion_tokens', 'total_tokens'] as $key) {
             $value = $usage[$key] ?? null;
             $values[] = is_int($value) && $value >= 0 ? $value : null;

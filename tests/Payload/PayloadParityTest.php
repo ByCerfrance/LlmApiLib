@@ -62,7 +62,7 @@ class PayloadParityTest extends TestCase
 {
     public function testCompletionParity(): void
     {
-        $tool = new Tool('sum', 'sum numbers', ['type' => 'object'], fn(array $args) => $args);
+        $tool = new Tool('sum', 'sum numbers', ['type' => 'object'], fn (array $args) => $args);
         $completion = new ChatPayload([
             'messages' => [new Message('hello')], 'response_format' => new JsonObjectFormat(),
             'model' => 'gpt-test', 'max_completion_tokens' => 123, 'temperature' => 0.2,
@@ -118,7 +118,7 @@ class PayloadParityTest extends TestCase
     {
         $payloadBuilder = new PayloadBuilder();
 
-        $toolA = new Tool('sum', 'sum numbers', ['type' => 'object'], fn(array $args) => $args);
+        $toolA = new Tool('sum', 'sum numbers', ['type' => 'object'], fn (array $args) => $args);
         $toolCall = new ToolCall('call-1', 'sum', ['a' => 1, 'b' => 2]);
         $toolCallWithExtra = new ToolCall(
             'call-2',

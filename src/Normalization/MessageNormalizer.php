@@ -39,6 +39,7 @@ readonly class MessageNormalizer
             return $message;
         }
         $content = $this->normalizeContent($message->getContent(), $message);
+
         if ($content === $message->getContent()) {
             return $message;
         }
@@ -61,6 +62,7 @@ readonly class MessageNormalizer
 
             return $text === $original ? $content : new RawJsonContent($text);
         }
+
         if ($content::class === TextContent::class && $this->textNormalizer !== null) {
             $format = $this->textFormatResolver !== null ? ($this->textFormatResolver)($message, $content) : ($content->getFormat() ?? $this->textFormat);
             $original = $content->getContent();
@@ -68,12 +70,15 @@ readonly class MessageNormalizer
 
             return $text === $original ? $content : new TextContent($text, format: $content->getFormat());
         }
+
         if (($content::class === ImageContent::class || $content::class === ImageUrlContent::class) && $this->imageNormalizer !== null) {
             return $this->imageNormalizer->normalize($content);
         }
+
         if ($content::class === ArrayContent::class) {
             $parts = [];
             $changed = false;
+
             foreach ($content as $part) {
                 $normalized = $this->normalizeContent($part, $message);
                 $parts[] = $normalized;

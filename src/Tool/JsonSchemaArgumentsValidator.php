@@ -26,9 +26,9 @@ readonly class JsonSchemaArgumentsValidator implements ArgumentsValidatorInterfa
         } catch (Throwable $exception) {
             throw new RuntimeException(sprintf('Cannot validate the schema for tool "%s".', $tool->getName()), previous: $exception);
         }
+
         if (!$result->isValid()) {
             throw new InvalidArgumentException(sprintf('Arguments do not match the JSON Schema for tool "%s".', $tool->getName()));
         }
     }
-
 }

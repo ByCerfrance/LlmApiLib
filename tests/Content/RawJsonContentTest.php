@@ -36,7 +36,8 @@ class RawJsonContentTest extends TestCase
         self::assertSame(['type' => 'text', 'text' => $json], $content->jsonSerialize(true));
         self::assertSame([Capability::TEXT], $content->requiredCapabilities());
         $payload = (new PayloadBuilder())->build(new ArrayContent(
-            new TextContent('## Instructions', format: TextFormat::MARKDOWN), $content,
+            new TextContent('## Instructions', format: TextFormat::MARKDOWN),
+            $content,
         ));
         self::assertSame([
             ['type' => 'text', 'text' => '## Instructions'],

@@ -66,6 +66,7 @@ class PricingTest extends TestCase
         $discounted = new Pricing('USD', input: 1, output: 2, cachedInput: 0.1);
         $usage = new TokenUsage(2124, 241, 2365, $cached);
         $this->assertEqualsWithDelta(0.002606, $reference->estimate($usage)->amount, 1e-12);
+
         if ($cached !== null) {
             $this->assertEqualsWithDelta($expected, $discounted->estimate($usage)->amount, 1e-12);
         } else {

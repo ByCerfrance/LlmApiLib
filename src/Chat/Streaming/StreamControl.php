@@ -13,23 +13,40 @@ class StreamControl
     private array $closers = [];
     private int $nextId = 0;
 
-    public function isClosed(): bool { return $this->closed; }
+    public function isClosed(): bool
+    {
+        return $this->closed;
+    }
 
     public function onClose(Closure $close): int
     {
         $id = $this->nextId++;
-        if ($this->closed) { $close(); } else { $this->closers[$id] = $close; }
+
+        if ($this->closed) {
+            $close();
+        } else {
+            $this->closers[$id] = $close;
+        }
+
         return $id;
     }
 
-    public function remove(int $id): void { unset($this->closers[$id]); }
+    public function remove(int $id): void
+    {
+        unset($this->closers[$id]);
+    }
 
     public function close(): void
     {
-        if ($this->closed) { return; }
+        if ($this->closed) {
+            return;
+        }
         $this->closed = true;
         $closers = $this->closers;
         $this->closers = [];
-        foreach ($closers as $close) { $close(); }
+
+        foreach ($closers as $close) {
+            $close();
+        }
     }
 }

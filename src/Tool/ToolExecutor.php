@@ -15,8 +15,7 @@ readonly class ToolExecutor
     public function __construct(
         private ArgumentsValidatorInterface $validator = new JsonSchemaArgumentsValidator(),
         private ?ExecutionObserverInterface $observer = null,
-    )
-    {
+    ) {
     }
 
     public function execute(
@@ -27,10 +26,12 @@ readonly class ToolExecutor
     ): ToolResult {
         if (($completed = $registry->get($call)) !== null) {
             $this->observer?->observe(new ExecutionEvent($call->id, 'tool.reused', $call->name));
+
             return $completed;
         }
         $this->observer?->observe(new ExecutionEvent($call->id, 'tool.started', $call->name));
         $errorType = 'unknown_tool';
+
         try {
             $tool = $tools->get($call->name);
             $errorType = 'invalid_arguments';
@@ -39,9 +40,11 @@ readonly class ToolExecutor
             $result = $tools->execute($call);
         } catch (Throwable $exception) {
             $this->observer?->observe(new ExecutionEvent($call->id, 'tool.failed', $call->name, failureKind: $errorType));
+
             if ($policy === ToolErrorPolicy::STOP) {
                 throw new RuntimeException(sprintf('Tool "%s" failed (%s).', $call->name, $errorType), previous: $exception);
             }
+
             // Schema configuration errors cannot be repaired by changing model arguments.
             if ($errorType === 'invalid_arguments' && !$exception instanceof InvalidArgumentException) {
                 throw $exception;

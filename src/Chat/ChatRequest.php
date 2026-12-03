@@ -34,25 +34,31 @@ readonly class ChatRequest implements ChatRequestInterface
         if ($outputModalities === [] || ($outputModalities !== null && !array_is_list($outputModalities))) {
             throw new InvalidArgumentException('Output modalities must be a non-empty list or null.');
         }
+
         foreach ($outputModalities ?? [] as $modality) {
             if (!$modality instanceof OutputModality) {
                 throw new InvalidArgumentException('Expected OutputModality values.');
             }
         }
+
         foreach ($imageConfig ?? [] as $key => $value) {
             if (!in_array($key, ['aspectRatio', 'imageSize'], true) || !is_string($value) || $value === '') {
                 throw new InvalidArgumentException('Invalid native image configuration.');
             }
         }
+
         if ($maxToolIterations < 0) {
             throw new InvalidArgumentException('Maximum tool iterations must not be negative.');
         }
+
         if ($maxTokens !== null && $maxTokens < 1) {
             throw new InvalidArgumentException('Maximum tokens must be positive.');
         }
+
         if ($temperature !== null && (!is_finite((float) $temperature) || $temperature < 0)) {
             throw new InvalidArgumentException('Temperature must be finite and non-negative.');
         }
+
         if ($topP !== null && (!is_finite((float) $topP) || $topP < 0 || $topP > 1)) {
             throw new InvalidArgumentException('Top P must be between zero and one.');
         }
@@ -158,15 +164,19 @@ readonly class ChatRequest implements ChatRequestInterface
     public function requiredCapabilities(): array
     {
         $capabilities = $this->responseFormat?->requiredCapabilities() ?? [];
+
         foreach ($this->outputModalities ?? [OutputModality::TEXT] as $modality) {
             $capabilities[] = $modality === OutputModality::IMAGE ? Capability::IMAGE_OUTPUT : Capability::TEXT;
         }
+
         foreach ($this->conversation as $message) {
             array_push($capabilities, ...$message->requiredCapabilities());
         }
+
         if ($this->reasoningEffort !== null) {
             $capabilities[] = Capability::REASONING;
         }
+
         if (($this->tools !== null && count($this->tools) > 0) || $this->toolChoice !== null || $this->parallelToolCalls !== null) {
             $capabilities[] = Capability::TOOLS;
         }
