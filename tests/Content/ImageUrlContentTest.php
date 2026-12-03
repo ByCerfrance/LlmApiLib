@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace ByCerfrance\LlmApiLib\Tests\Content;
 
 use Berlioz\Http\Message\Uri;
@@ -42,8 +44,6 @@ class ImageUrlContentTest extends TestCase
         // The caller's image must remain usable after the call
         $this->assertSame(200, imagesx($original));
         $this->assertSame(150, imagesy($original));
-
-        imagedestroy($original);
     }
 
     public function testFromFile(): void
