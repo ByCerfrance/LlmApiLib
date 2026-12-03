@@ -14,6 +14,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardChat;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardException;
 use ByCerfrance\LlmApiLib\Chat\Guard\StreamingGuardChat;
+use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEvent;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatStream;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
@@ -64,6 +65,7 @@ use RuntimeException;
 #[CoversClass(StreamingChatUsage::class)]
 #[CoversClass(StreamingGuardChat::class)]
 #[UsesClass(ChatRequest::class)]
+#[UsesClass(ReasoningEffort::class)]
 #[UsesClass(ChatResponse::class)]
 #[UsesClass(Conversation::class)]
 #[UsesClass(AssistantMessage::class)]
@@ -112,6 +114,15 @@ class StreamingChatTest extends TestCase
         $this->assertSame(15, $events[2]->response->getUsage()->getTotalTokens());
         $this->assertCount(2, $events[2]->response->toConversation());
         $this->assertSame(1, $provider->released);
+    }
+
+    public function testStreamInheritsDefaultReasoningEffort(): void
+    {
+        $provider = new ScriptedStreamingProvider([ScriptedStreamingProvider::turn(ScriptedChatProvider::answer())]);
+        $chat = new StreamingChat($provider, new Model('model'), reasoningEffort: ReasoningEffort::HIGH);
+        iterator_to_array($chat->stream('Hi'));
+
+        $this->assertSame(ReasoningEffort::HIGH, $provider->requests[0]->getRequest()->getReasoningEffort());
     }
 
     public function testToolsExecuteAfterTheTurnAndContinue(): void

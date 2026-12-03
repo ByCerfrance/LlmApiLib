@@ -7,6 +7,7 @@ namespace ByCerfrance\LlmApiLib\Chat\Streaming;
 use ByCerfrance\LlmApiLib\Chat\Chat;
 use ByCerfrance\LlmApiLib\Chat\ChatRequestInterface;
 use ByCerfrance\LlmApiLib\Chat\ChatResponse;
+use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Model\ModelInterface;
 use ByCerfrance\LlmApiLib\Normalization\NullPromptNormalizer;
 use ByCerfrance\LlmApiLib\Normalization\NullResponseNormalizer;
@@ -29,12 +30,16 @@ readonly class StreamingChat extends Chat implements StreamingChatInterface
         ?int $maxTokens = null,
         int|float|null $temperature = null,
         int|float|null $topP = null,
+        ?ReasoningEffort $reasoningEffort = null,
         ToolExecutor $toolExecutor = new ToolExecutor(),
         ?Closure $registryFactory = null,
         PromptNormalizerInterface $promptNormalizer = new NullPromptNormalizer(),
         ResponseNormalizerInterface $responseNormalizer = new NullResponseNormalizer(),
     ) {
-        parent::__construct($provider, $model, $maxTokens, $temperature, $topP, $toolExecutor, $registryFactory, $promptNormalizer, $responseNormalizer);
+        parent::__construct(
+            $provider, $model, $maxTokens, $temperature, $topP, $reasoningEffort,
+            $toolExecutor, $registryFactory, $promptNormalizer, $responseNormalizer,
+        );
         $this->streamingProvider = $provider;
     }
 
