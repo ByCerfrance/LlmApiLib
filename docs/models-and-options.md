@@ -55,6 +55,8 @@ $chat->chat($request->withReasoningEffort(ReasoningEffort::NONE));
 
 `ReasoningEffort::NONE` explicitly requests no reasoning and must be supported by the provider and model. A `null` request value inherits the chat default; if neither sets an effort, the library omits `reasoning_effort`.
 
+With `FailoverProvider`, choose a default supported by every route. An inherited effort is validated like an explicit one: if a fallback rejects it, the call fails with `InvalidArgumentException`. For example, leave the default unset when a route uses `GoogleNative`, which exposes its own native thinking options.
+
 ## Declare known model metadata
 
 This configuration-only variant describes an example model. Replace the facts with those of your actual model:

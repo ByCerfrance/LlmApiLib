@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - V2 chat with separate provider/executor contracts, immutable conversation history and request/response separation. Request, result and response contracts expose tool options, parsed invocations and provider turns, with per-turn results and token totals across all turns of one execution.
 - `ChatResponse::reply()` continues a conversation with the original request options, and `getText()` returns the answer text.
-- Optional sampling parameters, executor defaults, per-call usage with unknown metrics preserved, and provider response metadata.
+- Executor defaults for maximum output tokens, sampling and reasoning effort, with per-request overrides. Per-call usage preserves unknown metrics and exposes provider response metadata.
 - Structured response formats, reasoning effort, service tier, seed and multimodal input support on `ChatRequest`, including OpenAI inline-PDF file mapping and normalization of individual multimodal contents into message part lists.
 - Shared `AbstractOpenAiCompatible` chat adapter and root-scoped payload builders for Mistral and Google compatibility options.
 - Technical Model capabilities with unknown support, context/output limits, sampling constraints, and allowed parameter values; strict validation and explicitly observable parameter omission.
