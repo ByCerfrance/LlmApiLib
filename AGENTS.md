@@ -34,7 +34,7 @@ composer run analyse
 PHPUnit is configured via `phpunit.xml.dist`. The test suite is strict: it enforces coverage
 metadata (`requireCoverageMetadata`), fails on risky tests, warnings, and PHPUnit deprecations.
 
-PHPStan runs against both `src/` and `tests/` with default configuration (no `phpstan.neon`).
+`composer run analyse` checks `src/` at PHPStan level 3 (`phpstan.neon.dist`) and `tests/` at level 1.
 
 ## Commit Guidelines
 

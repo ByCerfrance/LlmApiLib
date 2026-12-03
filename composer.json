@@ -52,6 +52,9 @@
     },
     "scripts": {
         "test": "vendor/bin/phpunit --colors=never --stderr",
-        "analyse": "vendor/bin/phpstan analyse src tests"
+        "analyse": [
+            "vendor/bin/phpstan analyse",
+            "vendor/bin/phpstan analyse --level=1 tests"
+        ]
     }
 }
