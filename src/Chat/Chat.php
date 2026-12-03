@@ -32,13 +32,14 @@ readonly class Chat implements ChatInterface
         private ?int $maxTokens = null,
         private int|float|null $temperature = null,
         private int|float|null $topP = null,
+        private ?ReasoningEffort $reasoningEffort = null,
         protected ToolExecutor $toolExecutor = new ToolExecutor(),
         protected ?Closure $registryFactory = null,
         protected PromptNormalizerInterface $promptNormalizer = new NullPromptNormalizer(),
         protected ResponseNormalizerInterface $responseNormalizer = new NullResponseNormalizer(),
     ) {
         // Apply the same validation to defaults and explicit request options.
-        new ChatRequest(new Conversation(), $maxTokens, $temperature, $topP);
+        new ChatRequest(new Conversation(), $maxTokens, $temperature, $topP, reasoningEffort: $reasoningEffort);
     }
 
     protected function toRequest(ChatRequestInterface|string $request): ChatRequestInterface
@@ -55,7 +56,7 @@ readonly class Chat implements ChatInterface
             temperature: $request->getTemperature() ?? $this->temperature,
             topP: $request->getTopP() ?? $this->topP,
             responseFormat: $request->getResponseFormat(),
-            reasoningEffort: $request->getReasoningEffort(),
+            reasoningEffort: $request->getReasoningEffort() ?? $this->reasoningEffort,
             serviceTier: $request->getServiceTier(),
             seed: $request->getSeed(),
             tools: $request->getTools(),

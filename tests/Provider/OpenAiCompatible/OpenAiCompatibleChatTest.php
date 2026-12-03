@@ -15,6 +15,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\SystemMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
+use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
@@ -72,6 +73,7 @@ use RuntimeException;
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(BuildContext::class)]
 #[UsesClass(FinishReason::class)]
+#[UsesClass(ReasoningEffort::class)]
 #[UsesClass(ServiceTier::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(PayloadBuilder::class)]
@@ -152,6 +154,7 @@ class OpenAiCompatibleChatTest extends TestCase
                 $this->assertArrayNotHasKey('temperature', $body);
                 $this->assertArrayNotHasKey('top_p', $body);
                 $this->assertArrayNotHasKey('max_completion_tokens', $body);
+                $this->assertArrayNotHasKey('reasoning_effort', $body);
 
                 return $this->response();
             },
@@ -175,15 +178,20 @@ class OpenAiCompatibleChatTest extends TestCase
                 return $this->response();
             },
         );
-        $chat = new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model'), maxTokens: 500, temperature: 0.8, topP: 0.9);
-        $request = new ChatRequest(new Conversation(['Hi']), temperature: 0, topP: 0);
+        $chat = new Chat(
+            new Generic('https://example.test/chat', 'key', $client), new Model('model'),
+            maxTokens: 500, temperature: 0.8, topP: 0.9, reasoningEffort: ReasoningEffort::HIGH,
+        );
+        $request = new ChatRequest(new Conversation(['Hi']), temperature: 0, topP: 0, reasoningEffort: ReasoningEffort::NONE);
         $chat->chat($request);
-        $chat->chat($request->withTemperature(null)->withTopP(null));
+        $chat->chat($request->withTemperature(null)->withTopP(null)->withReasoningEffort(null));
         $this->assertSame(0, $payloads[0]['temperature']);
         $this->assertSame(0, $payloads[0]['top_p']);
         $this->assertSame(500, $payloads[0]['max_completion_tokens']);
+        $this->assertSame('none', $payloads[0]['reasoning_effort']);
         $this->assertSame(0.8, $payloads[1]['temperature']);
         $this->assertSame(0.9, $payloads[1]['top_p']);
+        $this->assertSame('high', $payloads[1]['reasoning_effort']);
     }
 
     public function testStringRequestAndUnknownUsage(): void
