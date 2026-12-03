@@ -22,12 +22,13 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 $live = in_array('--live', $argv, true);
 $key = $live ? (getenv('GEMINI_API_KEY') ?: getenv('GOOGLE_APIKEY') ?: throw new RuntimeException('Set GEMINI_API_KEY for live generation.')) : 'unused-demo-key';
-$client = $live ? new CurlAdapter() : new class implements ClientInterface {
+$client = $live ? new CurlAdapter() : new class () implements ClientInterface {
     #[Override]
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
         $body = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
         echo 'Sent native history: ' . count($body['contents']) . ' messages' . PHP_EOL;
+
         return new Response(json_encode(['candidates' => [['content' => ['role' => 'model', 'parts' => [
             ['text' => 'Offline image fixture'],
             ['inlineData' => ['mimeType' => 'image/png', 'data' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg=='], 'thoughtSignature' => 'offline-opaque-signature'],
@@ -35,8 +36,11 @@ $client = $live ? new CurlAdapter() : new class implements ClientInterface {
     }
 };
 $chat = new Chat(new GoogleNative($key, $client), new Model('gemini-3.1-flash-image'));
-$request = new ChatRequest(new Conversation(['Generate a simple illustration of a farm with a barn.']),
-    outputModalities: [OutputModality::TEXT, OutputModality::IMAGE], imageConfig: ['aspectRatio' => '1:1', 'imageSize' => '1K']);
+$request = new ChatRequest(
+    new Conversation(['Generate a simple illustration of a farm with a barn.']),
+    outputModalities: [OutputModality::TEXT, OutputModality::IMAGE],
+    imageConfig: ['aspectRatio' => '1:1', 'imageSize' => '1K']
+);
 $first = $chat->chat($request);
 $edited = $chat->chat($first->reply('Make the barn red.'));
 $branchA = $chat->chat($edited->reply('Add a tree beside the barn.'));

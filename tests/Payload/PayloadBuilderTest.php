@@ -73,7 +73,7 @@ class PayloadBuilderTest extends TestCase
     {
         $builder = new PayloadBuilder();
 
-        $obj = new class implements JsonSerializable {
+        $obj = new class () implements JsonSerializable {
             public function jsonSerialize(): array
             {
                 return ['key' => 'value'];
@@ -89,7 +89,7 @@ class PayloadBuilderTest extends TestCase
     {
         $builder = new PayloadBuilder();
 
-        $inner = new class implements JsonSerializable {
+        $inner = new class () implements JsonSerializable {
             public function jsonSerialize(): string
             {
                 return 'resolved';
@@ -115,7 +115,7 @@ class PayloadBuilderTest extends TestCase
 
     public function testCustomBuilderTakesPriorityOverFallback(): void
     {
-        $customBuilder = new class implements BuilderInterface {
+        $customBuilder = new class () implements BuilderInterface {
             public function supports(mixed $value, BuildContext $context): bool
             {
                 return $value instanceof ChatPayload;
@@ -135,14 +135,14 @@ class PayloadBuilderTest extends TestCase
 
     public function testBuilderResultIsRecursed(): void
     {
-        $inner = new class implements JsonSerializable {
+        $inner = new class () implements JsonSerializable {
             public function jsonSerialize(): string
             {
                 return 'inner-resolved';
             }
         };
 
-        $customBuilder = new class($inner) implements BuilderInterface {
+        $customBuilder = new class ($inner) implements BuilderInterface {
             public function __construct(private readonly JsonSerializable $inner)
             {
             }
@@ -166,7 +166,7 @@ class PayloadBuilderTest extends TestCase
 
     public function testArrayPostProcessorBuilderIsApplied(): void
     {
-        $postProcessor = new class implements BuilderInterface {
+        $postProcessor = new class () implements BuilderInterface {
             public function supports(mixed $value, BuildContext $context): bool
             {
                 return is_array($value);
@@ -193,7 +193,7 @@ class PayloadBuilderTest extends TestCase
     {
         $jsonBuilder = $this->renamingBuilder();
 
-        $postProcessor = new class implements BuilderInterface {
+        $postProcessor = new class () implements BuilderInterface {
             public function supports(mixed $value, BuildContext $context): bool
             {
                 return is_array($value) && array_key_exists('max_tokens', $value);
@@ -219,7 +219,7 @@ class PayloadBuilderTest extends TestCase
 
     public function testMultipleArrayPostProcessorsApplySequentially(): void
     {
-        $addA = new class implements BuilderInterface {
+        $addA = new class () implements BuilderInterface {
             public function supports(mixed $value, BuildContext $context): bool
             {
                 return is_array($value);
@@ -234,7 +234,7 @@ class PayloadBuilderTest extends TestCase
             }
         };
 
-        $addB = new class implements BuilderInterface {
+        $addB = new class () implements BuilderInterface {
             public function supports(mixed $value, BuildContext $context): bool
             {
                 return is_array($value) && isset($value['a']);
@@ -255,10 +255,11 @@ class PayloadBuilderTest extends TestCase
         $this->assertSame(1, $payload['a']);
         $this->assertSame(2, $payload['b']);
     }
+
     /** A root builder renaming max_completion_tokens to max_tokens, as provider builders do. */
     private function renamingBuilder(): BuilderInterface
     {
-        return new class implements BuilderInterface {
+        return new class () implements BuilderInterface {
             public function supports(mixed $value, BuildContext $context): bool
             {
                 return $value instanceof ChatPayload;

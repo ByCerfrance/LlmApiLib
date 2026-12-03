@@ -22,6 +22,7 @@ readonly class ToolCollection implements ToolCollectionInterface
     public function __construct(ToolInterface ...$tools)
     {
         $indexed = [];
+
         foreach ($tools as $tool) {
             $indexed[$tool->getName()] = $tool;
         }

@@ -24,7 +24,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 $live = in_array('--live', $argv, true);
 $providerName = in_array('google', $argv, true) ? 'google' : 'openai';
 $pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==';
-$client = $live ? new CurlAdapter() : new class($pixel) implements ClientInterface {
+$client = $live ? new CurlAdapter() : new class ($pixel) implements ClientInterface {
     public function __construct(private readonly string $pixel)
     {
     }
@@ -39,7 +39,7 @@ $client = $live ? new CurlAdapter() : new class($pixel) implements ClientInterfa
             : json_encode(['data' => [['b64_json' => $this->pixel]]], JSON_THROW_ON_ERROR));
     }
 };
-$key = static fn(string $name): string => $live ? (getenv($name) ?: throw new RuntimeException(sprintf('Set %s for live generation.', $name))) : 'unused-demo-key';
+$key = static fn (string $name): string => $live ? (getenv($name) ?: throw new RuntimeException(sprintf('Set %s for live generation.', $name))) : 'unused-demo-key';
 
 // Only the provider and the model change; the generation code is the same.
 $generator = match ($providerName) {
@@ -48,6 +48,7 @@ $generator = match ($providerName) {
     default => throw new InvalidArgumentException('Choose openai or google.'),
 };
 $response = $generator->generate(new ImageRequest('A simple illustration of a red barn', aspectRatio: '1:1'));
+
 foreach ($response->getImages() as $image) {
     echo $providerName . ' ' . $image->mimeType . ': ' . strlen($image->getBytes() ?? '') . ' bytes' . PHP_EOL;
 }

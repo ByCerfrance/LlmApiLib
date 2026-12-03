@@ -143,8 +143,10 @@ class MistralTest extends OpenAiCompatibleTestCase
     public function testServiceTierIsOmittedAndReported(): void
     {
         $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects($this->once())->method('warning')->with('Unsupported generation parameter omitted.',
-            ['parameter' => 'service_tier', 'model' => 'model']);
+        $logger->expects($this->once())->method('warning')->with(
+            'Unsupported generation parameter omitted.',
+            ['parameter' => 'service_tier', 'model' => 'model']
+        );
         $client = $this->createMock(ClientInterface::class);
         $client->expects($this->once())->method('sendRequest')->willReturnCallback(
             function (RequestInterface $request): ResponseInterface {

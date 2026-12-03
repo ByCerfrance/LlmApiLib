@@ -24,15 +24,21 @@ class ImagickImageNormalizer extends AbstractImageNormalizer
             throw new RuntimeException(sprintf('The Imagick build does not support %s output.', $format));
         }
         $image = new Imagick();
+
         try {
             $image->readImageBlob($bytes);
+
             if ($image->getNumberImages() !== 1) {
                 throw new RuntimeException('Only single-frame images can be normalized.');
             }
+
             if ($orientation >= 3 && $orientation !== 4) {
-                $angle = match ($orientation) { 3 => 180, 8 => -90, default => 90 };
+                $angle = match ($orientation) {
+                    3 => 180, 8 => -90, default => 90
+                };
                 $image->rotateImage('transparent', $angle);
             }
+
             if (in_array($orientation, [2, 5], true)) {
                 $image->flopImage();
             } elseif (in_array($orientation, [4, 7], true)) {
@@ -40,11 +46,13 @@ class ImagickImageNormalizer extends AbstractImageNormalizer
             }
             $image->setImageOrientation(Imagick::ORIENTATION_TOPLEFT);
             $image->resizeImage($width, $height, Imagick::FILTER_LANCZOS, 1);
+
             if ($format === 'jpeg') {
                 $image->setImageBackgroundColor('white');
                 $image->setImageAlphaChannel(Imagick::ALPHACHANNEL_REMOVE);
             }
             $image->setImageFormat($format);
+
             if ($format !== 'png') {
                 $image->setImageCompressionQuality($this->quality ?? 85);
             }

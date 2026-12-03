@@ -22,7 +22,7 @@ use Override;
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 $reference = ImageAsset::fromLocalFile(__DIR__ . '/../tests/Content/image.png', 'image/png');
-$provider = new readonly class($reference) implements ImageProviderInterface {
+$provider = new readonly class ($reference) implements ImageProviderInterface {
     public function __construct(private ImageAsset $fixture)
     {
     }
@@ -37,6 +37,7 @@ $provider = new readonly class($reference) implements ImageProviderInterface {
     public function generate(ProviderImageRequest $request): ImageResult
     {
         echo 'Sent prompt: ' . $request->request->getPrompt() . PHP_EOL;
+
         foreach ($request->request->getImages() as $image) {
             $size = getimagesizefromstring($image->getBytes());
             echo sprintf("Sent reference: %d x %d\n", $size[0], $size[1]);

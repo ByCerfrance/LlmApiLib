@@ -21,6 +21,7 @@ readonly class ImageResult
         if ($images === [] || !array_is_list($images)) {
             throw new InvalidArgumentException('Expected a non-empty image list.');
         }
+
         foreach ($images as $image) {
             if (!$image instanceof ImageAsset) {
                 throw new InvalidArgumentException('Expected ImageAsset results.');

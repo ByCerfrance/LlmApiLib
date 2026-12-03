@@ -21,6 +21,7 @@ readonly class ChatUsage implements ChatInterface
             $response = $this->chat->chat($request);
         } catch (GuardException $failure) {
             $this->record($failure->getResponse());
+
             throw $failure;
         }
         $this->record($response);

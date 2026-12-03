@@ -85,6 +85,7 @@ class OpenApiTest extends TestCase
             ->method('sendRequest')
             ->willReturnCallback(function (RequestInterface $req) use (&$responses, &$captured): ResponseInterface {
                 $captured[] = $req;
+
                 return array_shift($responses);
             });
 

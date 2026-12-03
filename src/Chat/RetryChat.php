@@ -32,6 +32,7 @@ readonly class RetryChat implements ChatInterface
             if ($request->getTools() !== null) {
                 throw new InvalidArgumentException('Whole-chat retries require a tool-free request; wrap the provider for tool conversations.');
             }
+
             foreach ($request->getConversation() as $message) {
                 if ($message instanceof ToolResult || ($message instanceof AssistantMessage && $message->hasToolCalls())) {
                     throw new InvalidArgumentException('Whole-chat retries cannot replay tool history.');
@@ -39,7 +40,8 @@ readonly class RetryChat implements ChatInterface
             }
         }
 
-        return $this->runner->run(fn(): ChatResponseInterface => $this->chat->chat($request),
+        return $this->runner->run(
+            fn (): ChatResponseInterface => $this->chat->chat($request),
             function (Throwable $failure, int $attempt): ?int {
                 if ($failure instanceof GuardException && $this->retryOnGuard) {
                     foreach ($failure->getResponse()->getTurns() as $turn) {
@@ -52,6 +54,7 @@ readonly class RetryChat implements ChatInterface
                 }
 
                 return $failure instanceof ProviderException ? $this->policy->delay($attempt, $failure) : null;
-            });
+            }
+        );
     }
 }

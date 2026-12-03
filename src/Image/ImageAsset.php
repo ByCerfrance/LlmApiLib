@@ -25,9 +25,11 @@ readonly class ImageAsset
     public static function fromLocalFile(string $path, string $mimeType): self
     {
         $local = realpath($path);
+
         if ($local === false || !is_file($local) || !is_readable($local)) {
             throw new RuntimeException('Expected a readable local image file.');
         }
+
         return new self($mimeType, localPath: $local);
     }
 
@@ -37,7 +39,7 @@ readonly class ImageAsset
         public ?string $url = null,
         public ?string $localPath = null,
     ) {
-        if (count(array_filter([$base64, $url, $localPath], static fn(?string $value): bool => $value !== null)) !== 1
+        if (count(array_filter([$base64, $url, $localPath], static fn (?string $value): bool => $value !== null)) !== 1
             || ($mimeType !== null && !str_starts_with($mimeType, 'image/'))
             || ($base64 !== null && ($base64 === '' || $mimeType === null || base64_decode($base64, true) === false))
             || ($localPath !== null && ($mimeType === null || !preg_match('~^image/[a-zA-Z0-9][a-zA-Z0-9.+-]*$~D', $mimeType)
@@ -52,10 +54,12 @@ readonly class ImageAsset
     {
         if ($this->localPath !== null) {
             clearstatcache(true, $this->localPath);
+
             if (!is_file($this->localPath) || !is_readable($this->localPath)) {
                 throw new RuntimeException('Expected a readable local image file.');
             }
             $bytes = @file_get_contents($this->localPath);
+
             if ($bytes === false || $bytes === '') {
                 throw new RuntimeException('Unable to read non-empty local image data.');
             }

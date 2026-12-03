@@ -71,6 +71,7 @@ class ImageRequestNormalizationTest extends TestCase
                 self::assertSame(['quality' => 'high'], $sent->request->getOptions());
                 self::assertSame('16:9', $sent->request->getAspectRatio());
                 self::assertSame('model', $sent->model->getName());
+
                 return new ImageResult([$generated], new TokenUsage(), 'test', 'model');
             },
         );
@@ -86,6 +87,7 @@ class ImageRequestNormalizationTest extends TestCase
         $provider->expects(self::once())->method('generate')->willReturnCallback(static function (ProviderImageRequest $request): ImageResult {
             self::assertSame('{"subject":"a  farm"}', $request->request->getPrompt());
             self::assertSame([], $request->request->getImages());
+
             return new ImageResult([ImageAsset::fromBytes('generated', 'image/png')], new TokenUsage(), 'test', 'model');
         });
         $normalizer = new PromptNormalizer([PromptTarget::IMAGE_PROMPT], new TextNormalizer(minifyJson: true));
@@ -100,6 +102,7 @@ class ImageRequestNormalizationTest extends TestCase
         $images->expects(self::once())->method('normalize')->with($asset)->willReturn($replacement);
         $request = new ImageRequest(' { "subject": "farm" } ', images: [$asset]);
         $text = new TextNormalizer(minifyJson: true);
+
         foreach ([[], [PromptTarget::USER, PromptTarget::SYSTEM, PromptTarget::ASSISTANT_HISTORY, PromptTarget::TOOL_RESULT]] as $targets) {
             self::assertSame($request, (new PromptNormalizer($targets, $text, $images))->normalize($request));
         }
@@ -115,7 +118,9 @@ class ImageRequestNormalizationTest extends TestCase
     public function testImagePromptUsesDeclaredFormatRatherThanChatResolver(): void
     {
         $request = new ImageRequest("  Keep   this prompt\n");
-        $resolver = static function (): never { throw new RuntimeException('Chat resolver must not be called for image prompts.'); };
+        $resolver = static function (): never {
+            throw new RuntimeException('Chat resolver must not be called for image prompts.');
+        };
         $unknown = new PromptNormalizer([PromptTarget::IMAGE_PROMPT], new TextNormalizer(trimText: true), textFormatResolver: $resolver);
         self::assertSame($request, $unknown->normalize($request));
         $plain = new PromptNormalizer([PromptTarget::IMAGE_PROMPT], new TextNormalizer(trimText: true), textFormat: TextFormat::PLAIN_TEXT, textFormatResolver: $resolver);

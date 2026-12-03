@@ -28,8 +28,11 @@ class CurlStreamingResponse implements StreamingResponseInterface
         $this->handle = curl_init((string) $request->getUri());
         $this->multi = curl_multi_init();
         $headers = [];
+
         foreach ($request->getHeaders() as $name => $values) {
-            foreach ($values as $value) { $headers[] = $name . ': ' . $value; }
+            foreach ($values as $value) {
+                $headers[] = $name . ': ' . $value;
+            }
         }
         curl_setopt_array($this->handle, [
             CURLOPT_CUSTOMREQUEST => $request->getMethod(), CURLOPT_HTTPHEADER => $headers,
@@ -37,6 +40,7 @@ class CurlStreamingResponse implements StreamingResponseInterface
             CURLOPT_CONNECTTIMEOUT_MS => $connectTimeoutMs, CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_WRITEFUNCTION => function (CurlHandle $handle, string $bytes): int {
                 $this->queue[] = $bytes;
+
                 return strlen($bytes);
             },
             CURLOPT_HEADERFUNCTION => function (CurlHandle $handle, string $line): int {
@@ -50,6 +54,7 @@ class CurlStreamingResponse implements StreamingResponseInterface
                     [$name, $value] = explode(':', $line, 2);
                     $this->headers[strtolower(trim($name))][] = trim($value);
                 }
+
                 return strlen($line);
             },
         ]);
@@ -59,8 +64,14 @@ class CurlStreamingResponse implements StreamingResponseInterface
     #[Override]
     public function getStatusCode(): int
     {
-        while (!$this->headersReady && !$this->done && !$this->closed) { $this->pump(); }
-        if (!$this->headersReady) { throw new RuntimeException('Streaming transport failed before response headers.'); }
+        while (!$this->headersReady && !$this->done && !$this->closed) {
+            $this->pump();
+        }
+
+        if (!$this->headersReady) {
+            throw new RuntimeException('Streaming transport failed before response headers.');
+        }
+
         return $this->status;
     }
 
@@ -68,6 +79,7 @@ class CurlStreamingResponse implements StreamingResponseInterface
     public function getHeaderLine(string $name): string
     {
         $this->getStatusCode();
+
         return implode(', ', $this->headers[strtolower($name)] ?? []);
     }
 
@@ -76,9 +88,15 @@ class CurlStreamingResponse implements StreamingResponseInterface
     {
         try {
             while (!$this->closed) {
-                while ($this->queue !== [] && !$this->closed) { yield array_shift($this->queue); }
+                while ($this->queue !== [] && !$this->closed) {
+                    yield array_shift($this->queue);
+                }
+
                 if ($this->done) {
-                    if ($this->error !== null) { throw new RuntimeException('Streaming transport interrupted.', $this->error); }
+                    if ($this->error !== null) {
+                        throw new RuntimeException('Streaming transport interrupted.', $this->error);
+                    }
+
                     return;
                 }
                 $this->pump();
@@ -91,14 +109,20 @@ class CurlStreamingResponse implements StreamingResponseInterface
     private function pump(): void
     {
         $code = curl_multi_exec($this->multi, $running);
-        if ($code !== CURLM_OK) { throw new RuntimeException('Streaming transport pump failed.', $code); }
+
+        if ($code !== CURLM_OK) {
+            throw new RuntimeException('Streaming transport pump failed.', $code);
+        }
         while ($message = curl_multi_info_read($this->multi)) {
             if ($message['msg'] === CURLMSG_DONE) {
                 $this->done = true;
                 $this->error = $message['result'] === CURLE_OK ? null : $message['result'];
             }
         }
-        if (!$this->done && $this->queue === [] && curl_multi_select($this->multi, 0.1) === -1) { usleep(1000); }
+
+        if (!$this->done && $this->queue === [] && curl_multi_select($this->multi, 0.1) === -1) {
+            usleep(1000);
+        }
     }
 
     #[Override]

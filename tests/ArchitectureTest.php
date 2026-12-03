@@ -57,6 +57,7 @@ class ArchitectureTest extends TestCase
         foreach (['src', 'tests'] as $directory) {
             $root = dirname(__DIR__) . '/' . $directory;
             $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+
             foreach ($files as $file) {
                 if ($file->getExtension() === 'php') {
                     $relative = $directory . '/' . str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
@@ -72,17 +73,20 @@ class ArchitectureTest extends TestCase
         $class = str_replace('/', '\\', substr($file, strpos($file, '/') + 1, -4));
         $module = $this->moduleOf($class);
         $violations = [];
+
         foreach ($this->referencedNames(dirname(__DIR__) . '/' . $file) as $name) {
             foreach (self::OPTIONAL_DEPENDENCIES as $prefix => $owner) {
                 if (str_starts_with($name, $prefix) && $owner !== $module) {
                     $violations[] = $name;
                 }
             }
+
             if (!str_starts_with($name, self::ROOT_NAMESPACE)) {
                 continue;
             }
             $relative = substr($name, strlen(str_starts_with($name, self::TESTS_NAMESPACE) ? self::TESTS_NAMESPACE : self::ROOT_NAMESPACE));
             $target = $this->moduleOf($relative);
+
             if ($target !== $module && !in_array($target, self::ALLOWED[$module], true)) {
                 $violations[] = sprintf('%s (%s)', $name, $target);
             }
@@ -108,21 +112,26 @@ class ArchitectureTest extends TestCase
         $names = [];
         $tokens = token_get_all(file_get_contents($path));
         $depth = 0;
+
         foreach ($tokens as $index => $token) {
             if ($token === '{') {
                 $depth++;
             } elseif ($token === '}') {
                 $depth--;
             }
+
             if (!is_array($token)) {
                 continue;
             }
+
             if ($token[0] === T_CURLY_OPEN || $token[0] === T_DOLLAR_OPEN_CURLY_BRACES) {
                 $depth++;
             }
+
             if ($token[0] === T_NAME_FULLY_QUALIFIED) {
                 $names[] = ltrim($token[1], '\\');
             }
+
             if ($token[0] === T_USE && $depth === 0) {
                 for ($next = $index + 1; isset($tokens[$next]) && $tokens[$next] !== ';'; $next++) {
                     if (is_array($tokens[$next]) && $tokens[$next][0] === T_NAME_QUALIFIED) {

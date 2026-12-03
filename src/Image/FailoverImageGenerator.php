@@ -21,6 +21,7 @@ readonly class FailoverImageGenerator implements ImageGeneratorInterface
     public function generate(ImageRequestInterface|string $request): ImageResponseInterface
     {
         $last = null;
+
         foreach ($this->generators as $generator) {
             try {
                 return $generator->generate($request);
@@ -31,6 +32,7 @@ readonly class FailoverImageGenerator implements ImageGeneratorInterface
                 $last = $failure;
             }
         }
+
         throw $last;
     }
 }

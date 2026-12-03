@@ -32,8 +32,14 @@ class ModelTest extends TestCase
 
     public function testTechnicalLimitsAndConstraintsAreRetained(): void
     {
-        $model = new Model('custom', maxContextTokens: 128000, maxOutputTokens: 4000, tunable: false,
-            unsupportedParameters: ['service_tier'], parameterValues: ['reasoning_effort' => ['high']]);
+        $model = new Model(
+            'custom',
+            maxContextTokens: 128000,
+            maxOutputTokens: 4000,
+            tunable: false,
+            unsupportedParameters: ['service_tier'],
+            parameterValues: ['reasoning_effort' => ['high']]
+        );
         $this->assertSame(128000, $model->getMaxContextTokens());
         $this->assertSame(4000, $model->getMaxOutputTokens());
         $this->assertFalse($model->isTunable());

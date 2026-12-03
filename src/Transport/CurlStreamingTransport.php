@@ -24,6 +24,7 @@ readonly class CurlStreamingTransport implements StreamingTransportInterface
         if (!extension_loaded('curl')) {
             throw new RuntimeException('The cURL extension is required for progressive HTTP streaming.');
         }
+
         return new CurlStreamingResponse($request, $this->timeoutMs, $this->connectTimeoutMs);
     }
 }

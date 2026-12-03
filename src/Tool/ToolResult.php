@@ -53,6 +53,7 @@ readonly class ToolResult implements MessageInterface
         } catch (JsonException $exception) {
             throw new InvalidArgumentException('Tool result content is not JSON encodable.', previous: $exception);
         }
+
         if (is_string($value) && preg_match('//u', $value) !== 1) {
             throw new InvalidArgumentException('Tool result text must be valid UTF-8.');
         }

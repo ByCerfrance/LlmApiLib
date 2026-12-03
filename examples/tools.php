@@ -20,7 +20,7 @@ use Psr\Http\Message\ResponseInterface;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-$client = new class implements ClientInterface {
+$client = new class () implements ClientInterface {
     #[Override]
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
@@ -44,7 +44,7 @@ $tools = new ToolCollection(new Tool(
     name: 'double',
     description: 'Double an integer.',
     parameters: ['type' => 'object', 'properties' => ['value' => ['type' => 'integer']], 'required' => ['value'], 'additionalProperties' => false],
-    callback: static fn(array $arguments): string => (string) ($arguments['value'] * 2),
+    callback: static fn (array $arguments): string => (string) ($arguments['value'] * 2),
 ));
 $chat = new Chat(new OpenAi('unused-demo-key', $client), new Model('demo-tools', capabilities: [Capability::TEXT, Capability::TOOLS]));
 $response = $chat->chat(new ChatRequest(new Conversation(['Double 21.']), tools: $tools));

@@ -28,8 +28,8 @@ readonly class RetryProvider implements ChatProviderInterface
     public function complete(ProviderChatRequestInterface $request): ChatResultInterface
     {
         return $this->runner->run(
-            fn(): ChatResultInterface => $this->provider->complete($request),
-            fn(Throwable $failure, int $attempt): ?int => $failure instanceof ProviderException ? $this->policy->delay($attempt, $failure) : null,
+            fn (): ChatResultInterface => $this->provider->complete($request),
+            fn (Throwable $failure, int $attempt): ?int => $failure instanceof ProviderException ? $this->policy->delay($attempt, $failure) : null,
         );
     }
 }

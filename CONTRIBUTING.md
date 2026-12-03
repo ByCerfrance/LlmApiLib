@@ -62,6 +62,11 @@ composer run analyse
 
 ### Coding standards
 
+Run `composer run format` to format PHP files in `src/`, `tests/` and `examples/`.
+CI runs `composer run format:check` to show the diff without modifying files.
+To skip the formatting baseline in local blame output, run
+`git config --local blame.ignoreRevsFile .git-blame-ignore-revs`.
+
 - `declare(strict_types=1);` in every PHP file.
 - Explicit return types, `readonly` classes by default and `with*()` methods for immutable objects.
 - `#[Override]` on interface method implementations.

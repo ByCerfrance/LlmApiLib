@@ -181,6 +181,7 @@ class AccountingTest extends TestCase
             if ($attempt++ === 0) {
                 throw $failure;
             }
+
             return $this->chatResult();
         });
         $collector = new UsageCollector();
@@ -198,7 +199,10 @@ class AccountingTest extends TestCase
         $provider->expects($this->once())->method('complete')->willThrowException(new ProviderException('secret', kind: FailureKind::TRANSPORT));
         $events = [];
         $observer = $this->createMock(ExecutionObserverInterface::class);
-        $observer->expects($this->exactly(2))->method('observe')->willReturnCallback(static function (ExecutionEvent $event) use (&$events): void { $events[] = $event; });
+        $observer->expects($this->exactly(2))->method('observe')->willReturnCallback(static function (ExecutionEvent $event) use (&$events): void {
+            $events[] = $event;
+        });
+
         try {
             (new ObservedProvider($provider, $observer))->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation())));
             $this->fail('Expected failure.');
@@ -228,6 +232,7 @@ class AccountingTest extends TestCase
         $chat = $this->createMock(ChatInterface::class);
         $chat->expects($this->once())->method('chat')->willThrowException(new GuardException('rejected', $response));
         $collector = new UsageCollector();
+
         try {
             (new ChatUsage($chat, $collector))->chat('Hi');
             $this->fail('Expected rejection.');

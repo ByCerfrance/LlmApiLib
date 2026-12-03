@@ -44,9 +44,9 @@ class HttpStreamableTest extends TestCase
         );
         $response->method('getBody')->willReturn($stream);
         $response->method('getHeaderLine')
-            ->willReturnCallback(fn(string $name): string => $headers[$name] ?? '');
+            ->willReturnCallback(fn (string $name): string => $headers[$name] ?? '');
         $response->method('getHeader')
-            ->willReturnCallback(fn(string $name): array => isset($headers[$name]) ? [$headers[$name]] : []);
+            ->willReturnCallback(fn (string $name): array => isset($headers[$name]) ? [$headers[$name]] : []);
 
         return $response;
     }
@@ -61,6 +61,7 @@ class HttpStreamableTest extends TestCase
             ->method('sendRequest')
             ->willReturnCallback(function (RequestInterface $req) use (&$responses, &$captured): ResponseInterface {
                 $captured[] = $req;
+
                 return array_shift($responses);
             });
 

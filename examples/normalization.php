@@ -29,7 +29,7 @@ use Override;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-$provider = new readonly class implements ChatProviderInterface {
+$provider = new readonly class () implements ChatProviderInterface {
     #[Override]
     public function getId(): string
     {
@@ -41,6 +41,7 @@ $provider = new readonly class implements ChatProviderInterface {
     {
         foreach ($request->getRequest()->getConversation() as $message) {
             $content = $message->getContent();
+
             foreach ($content instanceof ArrayContent ? $content : [$content] as $part) {
                 echo 'Sent: ' . $part . PHP_EOL;
             }
@@ -63,11 +64,14 @@ $response = $chat->chat(new ChatRequest(new Conversation([
     )),
 ])));
 echo 'Displayed: ' . $response->getText() . PHP_EOL;
+
 if ($response instanceof NormalizedChatResponse) {
     echo 'Original answer: ' . $response->getOriginalResponse()->getText() . PHP_EOL;
 }
+
 foreach ($response->toConversation() as $message) {
     $content = $message->getContent();
+
     foreach ($content instanceof ArrayContent ? $content : [$content] as $part) {
         echo 'History: ' . $part . PHP_EOL;
     }

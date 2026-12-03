@@ -23,21 +23,35 @@ class ChatStream implements IteratorAggregate
     #[Override]
     public function getIterator(): Traversable
     {
-        if ($this->started) { throw new RuntimeException('A chat stream can only be consumed once.'); }
+        if ($this->started) {
+            throw new RuntimeException('A chat stream can only be consumed once.');
+        }
         $this->started = true;
+
         try {
-            if ($this->control->isClosed()) { return; }
+            if ($this->control->isClosed()) {
+                return;
+            }
+
             foreach (($this->factory)($this->control) as $event) {
-                if ($this->control->isClosed()) { return; }
+                if ($this->control->isClosed()) {
+                    return;
+                }
                 yield $event;
-                if ($this->control->isClosed()) { return; }
+
+                if ($this->control->isClosed()) {
+                    return;
+                }
             }
         } finally {
             $this->close();
         }
     }
 
-    public function close(): void { $this->control->close(); }
+    public function close(): void
+    {
+        $this->control->close();
+    }
 
     public function __destruct()
     {

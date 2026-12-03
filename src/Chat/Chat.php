@@ -80,10 +80,12 @@ readonly class Chat implements ChatInterface
             $result = $this->provider->complete(new ProviderChatRequest($this->model, $this->promptNormalizer->normalize($resolved)));
             $turns[] = $result;
             $conversation = $resolved->getConversation()->withNewMessage($result->getMessage());
+
             if ($result->getToolCalls() === []) {
                 return $this->responseNormalizer->normalize(new ChatResponse($conversation, $result, $turns, $request));
             }
             $tools = $this->getExecutableTools($resolved, $round);
+
             foreach ($result->getToolCalls() as $call) {
                 $conversation = $conversation->withNewMessage(
                     $this->toolExecutor->execute($call, $tools, $registry, $resolved->getToolErrorPolicy()),
@@ -106,9 +108,11 @@ readonly class Chat implements ChatInterface
     protected function getExecutableTools(ChatRequestInterface $request, int $round): ToolCollectionInterface
     {
         $tools = $request->getTools();
+
         if ($tools === null || $request->getToolChoice() === ToolChoice::NONE) {
             throw new RuntimeException('The provider requested tools when tool execution was not enabled.');
         }
+
         if ($round >= $request->getMaxToolIterations()) {
             throw new RuntimeException(sprintf('Maximum tool iterations (%d) exceeded.', $request->getMaxToolIterations()));
         }
@@ -127,6 +131,7 @@ readonly class Chat implements ChatInterface
     private function restoreCompletedInvocations(ConversationInterface $conversation, InvocationRegistryInterface $registry): void
     {
         $pending = [];
+
         foreach ($conversation as $message) {
             if ($message instanceof AssistantMessage) {
                 foreach ($message->getToolCalls() as $call) {
@@ -136,8 +141,10 @@ readonly class Chat implements ChatInterface
                     $pending[$call->id] = $call;
                 }
             }
+
             if ($message instanceof ToolResult) {
                 $id = $message->getToolCallId();
+
                 if (!isset($pending[$id])) {
                     throw new RuntimeException(sprintf('Tool result "%s" has no preceding invocation.', $id));
                 }
@@ -145,6 +152,7 @@ readonly class Chat implements ChatInterface
                 unset($pending[$id]);
             }
         }
+
         if ($pending !== []) {
             throw new RuntimeException('Conversation contains tool invocations without results.');
         }

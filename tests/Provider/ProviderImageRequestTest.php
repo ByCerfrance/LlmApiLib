@@ -36,7 +36,7 @@ class ProviderImageRequestTest extends TestCase
     #[DataProvider('invalidRequests')]
     public function testThirdPartyRequestsFollowTheSameRules(string $prompt, string $aspectRatio): void
     {
-        $request = new readonly class($prompt, $aspectRatio) implements ImageRequestInterface {
+        $request = new readonly class ($prompt, $aspectRatio) implements ImageRequestInterface {
             public function __construct(private string $prompt, private string $aspectRatio)
             {
             }

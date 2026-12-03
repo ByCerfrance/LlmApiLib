@@ -23,7 +23,7 @@ use Psr\Http\Message\ResponseInterface;
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 // Offline fixture: no image download and no API call are made.
-$client = new class implements ClientInterface {
+$client = new class () implements ClientInterface {
     #[Override]
     public function sendRequest(RequestInterface $request): ResponseInterface
     {

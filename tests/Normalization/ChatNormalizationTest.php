@@ -118,6 +118,7 @@ class ChatNormalizationTest extends TestCase
             'type' => 'object', 'properties' => ['query' => ['type' => 'string']],
         ], static function (array $arguments): string {
             self::assertSame(['query' => 'a  b'], $arguments);
+
             return ' { "value": 1.2300 } ';
         }));
         $chat = new Chat($provider, new Model('demo'), promptNormalizer: new PromptNormalizer(
@@ -153,13 +154,13 @@ class ChatNormalizationTest extends TestCase
     {
         $call = new ToolCall('id', 'lookup', ['text' => 'a  b']);
         $native = new ProviderAssistantMessage(new TextContent('  native  '), [$call], 'native', 'provider', 'model', ['signature' => 'keep']);
-        $custom = new readonly class('  custom  ') extends UserMessage {};
+        $custom = new readonly class ('  custom  ') extends UserMessage {};
         $messages = [new SystemMessage('  system  '), new UserMessage('  user  '), new AssistantMessage('  assistant  ', [$call]), new ToolResult('id', '  result  '), $native, $custom, new Message('  generic  ')];
         $request = new ChatRequest(new Conversation($messages), temperature: 0);
         $normalizer = new PromptNormalizer(PromptTarget::cases(), new TextNormalizer(trimText: true), textFormat: TextFormat::PLAIN_TEXT);
         $normalized = $normalizer->normalize($request);
         $actual = iterator_to_array($normalized->getConversation(), false);
-        self::assertSame(['system', 'user', 'assistant', 'result', '  native  ', '  custom  ', 'generic'], array_map(static fn(MessageInterface $message): string => (string) $message->getContent(), $actual));
+        self::assertSame(['system', 'user', 'assistant', 'result', '  native  ', '  custom  ', 'generic'], array_map(static fn (MessageInterface $message): string => (string) $message->getContent(), $actual));
         self::assertSame($native, $actual[4]);
         self::assertSame($custom, $actual[5]);
         self::assertSame($call, $actual[2]->getToolCalls()[0]);
@@ -180,7 +181,7 @@ class ChatNormalizationTest extends TestCase
             targets: [PromptTarget::USER],
             textNormalizer: new TextNormalizer(trimText: true),
             imageNormalizer: $images,
-            textFormatResolver: static fn(MessageInterface $message, TextContent $part): TextFormat => $part->getContent() === '  plain text  ' ? TextFormat::PLAIN_TEXT : TextFormat::UNKNOWN,
+            textFormatResolver: static fn (MessageInterface $message, TextContent $part): TextFormat => $part->getContent() === '  plain text  ' ? TextFormat::PLAIN_TEXT : TextFormat::UNKNOWN,
         );
         $result = $normalizer->normalize(new ChatRequest(new Conversation([new UserMessage($content)])));
         $message = iterator_to_array($result->getConversation(), false)[0];
@@ -247,8 +248,10 @@ class ChatNormalizationTest extends TestCase
     {
         $content = new TextContent('  Preserve   text  ', format: TextFormat::PLAIN_TEXT);
         $request = new ChatRequest(new Conversation([new UserMessage($content)]));
-        $normalizer = new PromptNormalizer([PromptTarget::USER], new TextNormalizer(trimText: true, collapseSpaces: true),
-            textFormatResolver: static fn(MessageInterface $message, TextContent $part): TextFormat => TextFormat::UNKNOWN,
+        $normalizer = new PromptNormalizer(
+            [PromptTarget::USER],
+            new TextNormalizer(trimText: true, collapseSpaces: true),
+            textFormatResolver: static fn (MessageInterface $message, TextContent $part): TextFormat => TextFormat::UNKNOWN,
         );
         self::assertSame($request, $normalizer->normalize($request));
     }
@@ -258,7 +261,9 @@ class ChatNormalizationTest extends TestCase
         $json = ' { "amount": 1.2300, "label": "A  B" } ';
         $raw = new RawJsonContent($json);
         $text = new TextNormalizer(minifyJson: true, trimText: true, collapseSpaces: true);
-        $resolver = static function (): never { throw new RuntimeException('Raw JSON must not use a text format resolver.'); };
+        $resolver = static function (): never {
+            throw new RuntimeException('Raw JSON must not use a text format resolver.');
+        };
         $promptNormalizer = new PromptNormalizer([PromptTarget::USER], $text, textFormat: TextFormat::PLAIN_TEXT, textFormatResolver: $resolver);
         $request = new ChatRequest(new Conversation([new UserMessage($raw)]));
         $normalized = $promptNormalizer->normalize($request);
@@ -286,8 +291,10 @@ class ChatNormalizationTest extends TestCase
             ScriptedStreamingProvider::turn(ScriptedChatProvider::toolTurn($call)),
             ScriptedStreamingProvider::turn(ScriptedChatProvider::answer(' { "ok": true } '), ' { "ok":', ' true } '),
         ]);
-        $tool = new Tool('lookup', 'Lookup', ['type' => 'object'], static fn(): string => ' { "value": 42 } ');
-        $chat = new StreamingChat($provider, new Model('model'),
+        $tool = new Tool('lookup', 'Lookup', ['type' => 'object'], static fn (): string => ' { "value": 42 } ');
+        $chat = new StreamingChat(
+            $provider,
+            new Model('model'),
             promptNormalizer: new PromptNormalizer([PromptTarget::USER, PromptTarget::TOOL_RESULT], new TextNormalizer(minifyJson: true)),
             responseNormalizer: new ResponseNormalizer(new TextNormalizer(minifyJson: true)),
         );
@@ -316,6 +323,7 @@ class ChatNormalizationTest extends TestCase
         $normalizer = $this->createMock(ResponseNormalizerInterface::class);
         $normalizer->expects(self::never())->method('normalize');
         $stream = (new StreamingChat($provider, new Model('model'), responseNormalizer: $normalizer))->stream('Question');
+
         foreach ($stream as $event) {
             self::assertSame('partial', $event->text);
             $stream->close();
@@ -333,6 +341,7 @@ class ChatNormalizationTest extends TestCase
         $normalizer->method('normalize')->willThrowException($failure);
         $stream = (new StreamingChat($provider, new Model('model'), responseNormalizer: $normalizer))->stream('Question');
         $types = [];
+
         try {
             foreach ($stream as $event) {
                 $types[] = $event->type;

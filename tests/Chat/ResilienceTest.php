@@ -90,8 +90,14 @@ class ResilienceTest extends TestCase
             ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503, retryAfterMs: 2000),
             ScriptedChatProvider::answer(),
         ]);
-        $retry = new RetryProvider($provider, runner: new RetryRunner(static function (int $ms) use (&$sleeps): void { $sleeps[] = $ms; }));
-        $tool = new Tool('work', 'Work', [], function () use (&$executions): string { $executions++; return 'completed'; });
+        $retry = new RetryProvider($provider, runner: new RetryRunner(static function (int $ms) use (&$sleeps): void {
+            $sleeps[] = $ms;
+        }));
+        $tool = new Tool('work', 'Work', [], function () use (&$executions): string {
+            $executions++;
+
+            return 'completed';
+        });
         $result = (new Chat($retry, new Model('model')))->chat(new ChatRequest(new Conversation(['Hi']), tools: new ToolCollection($tool)));
         $this->assertSame(1, $executions);
         $this->assertSame([2000], $sleeps);
@@ -104,6 +110,7 @@ class ResilienceTest extends TestCase
         foreach ([FailureKind::AUTHENTICATION, FailureKind::INVALID_REQUEST, FailureKind::INVALID_RESPONSE, FailureKind::UNKNOWN] as $kind) {
             $failure = ScriptedChatProvider::failure($kind);
             $provider = new ScriptedChatProvider([$failure]);
+
             try {
                 (new Chat(new RetryProvider($provider), new Model('model')))->chat('Hi');
                 $this->fail('Expected a provider failure.');
@@ -136,7 +143,11 @@ class ResilienceTest extends TestCase
         ], 'first');
         $second = new ScriptedChatProvider([ScriptedChatProvider::answer(providerId: 'second')], 'second');
         $provider = new FailoverProvider($first, new ModelProvider($second, new Model('fallback-model')));
-        $tool = new Tool('work', 'Work', [], function () use (&$executions): string { $executions++; return 'completed'; });
+        $tool = new Tool('work', 'Work', [], function () use (&$executions): string {
+            $executions++;
+
+            return 'completed';
+        });
         $response = (new Chat($provider, new Model('primary-model')))->chat(new ChatRequest(new Conversation(['Hi']), tools: new ToolCollection($tool)));
         $this->assertSame(1, $executions);
         $this->assertSame('primary-model', $first->requests[1]->getModel()->getName());
@@ -162,6 +173,7 @@ class ResilienceTest extends TestCase
             new AssistantMessage(null, [new ToolCall('id', 'work', [], ['extra_content' => ['signature' => 'opaque']])]),
             new ToolResult('id', 'done'),
         ])));
+
         try {
             $provider->complete($request);
             $this->fail('Opaque continuation must not be transferred.');
@@ -181,6 +193,7 @@ class ResilienceTest extends TestCase
         $this->assertSame(FinishReason::STOP, $result->getResult()->getFinishReason());
 
         $base = new Chat(new ScriptedChatProvider([ScriptedChatProvider::answer(finishReason: FinishReason::LENGTH)]), new Model('model'));
+
         try {
             (new FinishReasonGuardChat(new RetryChat($base, retryOnGuard: true)))->chat('Hi');
             $this->fail('Outer guard must reject without retrying.');
@@ -193,6 +206,7 @@ class ResilienceTest extends TestCase
     public function testWholeChatRetryRejectsToolsBeforeAnyRequest(): void
     {
         $provider = new ScriptedChatProvider();
+
         try {
             (new RetryChat(new Chat($provider, new Model('model'))))->chat(new ChatRequest(new Conversation(['Hi']), tools: new ToolCollection()));
             $this->fail('Whole-chat retries must reject tools.');
@@ -208,7 +222,10 @@ class ResilienceTest extends TestCase
             ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503),
             ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503),
             ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503),
-        ]), new RetryPolicy(3, 10, 2, 100), new RetryRunner(static function (int $ms) use (&$sleeps): void { $sleeps[] = $ms; }));
+        ]), new RetryPolicy(3, 10, 2, 100), new RetryRunner(static function (int $ms) use (&$sleeps): void {
+            $sleeps[] = $ms;
+        }));
+
         try {
             (new Chat($provider, new Model('model')))->chat('Hi');
             $this->fail('Retries must be bounded.');
@@ -222,6 +239,7 @@ class ResilienceTest extends TestCase
     {
         $second = new ScriptedChatProvider();
         $provider = new FailoverProvider(new ScriptedChatProvider([ScriptedChatProvider::failure(FailureKind::AUTHENTICATION, 403)]), $second);
+
         try {
             (new Chat($provider, new Model('model')))->chat('Hi');
             $this->fail('Authentication failures must not fail over.');
@@ -248,6 +266,7 @@ class ResilienceTest extends TestCase
     public function testGuardRejectionsAreNotRetriedByDefault(): void
     {
         $provider = new ScriptedChatProvider([ScriptedChatProvider::answer(finishReason: FinishReason::LENGTH)]);
+
         try {
             (new RetryChat(new FinishReasonGuardChat(new Chat($provider, new Model('model')))))->chat('Hi');
             $this->fail('Guard rejections must propagate.');

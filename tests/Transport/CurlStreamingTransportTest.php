@@ -25,14 +25,23 @@ class CurlStreamingTransportTest extends TestCase
         fclose($socket);
         $signal = tempnam(sys_get_temp_dir(), 'llm-stream-');
         unlink($signal);
-        $process = proc_open([PHP_BINARY, '-d', 'output_buffering=0', '-d', 'zlib.output_compression=0', '-S', $address, __DIR__ . '/Fixture/server.php'],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        $process = proc_open(
+            [PHP_BINARY, '-d', 'output_buffering=0', '-d', 'zlib.output_compression=0', '-S', $address, __DIR__ . '/Fixture/server.php'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
         $response = null;
+
         try {
             $ready = false;
             for ($attempt = 0; $attempt < 100; $attempt++) {
                 $probe = @stream_socket_client('tcp://' . $address, $errorCode, $errorMessage, 0.05);
-                if ($probe !== false) { fclose($probe); $ready = true; break; }
+
+                if ($probe !== false) {
+                    fclose($probe);
+                    $ready = true;
+                    break;
+                }
                 usleep(10000);
             }
             $this->assertTrue($ready, 'Local fixture server must start.');
@@ -40,9 +49,13 @@ class CurlStreamingTransportTest extends TestCase
             $this->assertSame(200, $response->getStatusCode());
             $this->assertStringStartsWith('text/event-stream', $response->getHeaderLine('Content-Type'));
             $body = '';
+
             foreach ($response->chunks() as $chunk) {
                 $body .= $chunk;
-                if (str_contains($body, "data: first\n\n")) { touch($signal); }
+
+                if (str_contains($body, "data: first\n\n")) {
+                    touch($signal);
+                }
             }
             $this->assertStringContainsString('data: progressive', $body);
             $this->assertStringNotContainsString('data: buffered', $body);
@@ -50,9 +63,15 @@ class CurlStreamingTransportTest extends TestCase
         } finally {
             $response?->close();
             proc_terminate($process);
-            foreach ($pipes as $pipe) { fclose($pipe); }
+
+            foreach ($pipes as $pipe) {
+                fclose($pipe);
+            }
             proc_close($process);
-            if (is_file($signal)) { unlink($signal); }
+
+            if (is_file($signal)) {
+                unlink($signal);
+            }
         }
         // Destroy the response within this test so its destructor is not attributed to a later one.
         $response = null;

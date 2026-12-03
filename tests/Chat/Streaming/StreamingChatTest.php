@@ -135,6 +135,7 @@ class StreamingChatTest extends TestCase
         $tool = new Tool('double', 'Double', ['type' => 'object', 'required' => ['n']], function (array $args) use (&$executions, $provider): string {
             $this->assertSame(1, $provider->released);
             $executions++;
+
             return (string) ($args['n'] * 2);
         });
         $events = iterator_to_array((new StreamingChat($provider, new Model('model')))->stream(
@@ -171,11 +172,13 @@ class StreamingChatTest extends TestCase
     public function testCancellationBeforeToolExecutionDoesNotInvokeCallback(): void
     {
         $provider = new ScriptedStreamingProvider([ScriptedStreamingProvider::turn(ScriptedChatProvider::toolTurn(new ToolCall('call', 'work', [])))]);
-        $tool = new Tool('work', 'Work', [], fn(): never => $this->fail('Cancelled tools must not execute.'));
+        $tool = new Tool('work', 'Work', [], fn (): never => $this->fail('Cancelled tools must not execute.'));
         $stream = (new StreamingChat($provider, new Model('model')))->stream(new ChatRequest(new Conversation(['Work']), tools: new ToolCollection($tool)));
         $types = [];
+
         foreach ($stream as $event) {
             $types[] = $event->type;
+
             if ($event->type === 'tool.started') {
                 $stream->close();
             }
@@ -196,12 +199,18 @@ class StreamingChatTest extends TestCase
     {
         $control = new StreamControl();
         $calls = [];
-        $control->onClose(static function () use (&$calls): void { $calls[] = 'kept'; });
-        $removed = $control->onClose(static function () use (&$calls): void { $calls[] = 'removed'; });
+        $control->onClose(static function () use (&$calls): void {
+            $calls[] = 'kept';
+        });
+        $removed = $control->onClose(static function () use (&$calls): void {
+            $calls[] = 'removed';
+        });
         $control->remove($removed);
         $control->close();
         $control->close();
-        $control->onClose(static function () use (&$calls): void { $calls[] = 'late'; });
+        $control->onClose(static function () use (&$calls): void {
+            $calls[] = 'late';
+        });
         $this->assertTrue($control->isClosed());
         $this->assertSame(['kept', 'late'], $calls);
     }
@@ -223,6 +232,7 @@ class StreamingChatTest extends TestCase
         $failure = ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503);
         $provider = new ScriptedStreamingProvider([[new ProviderStreamEvent('text.delta', 'visible'), $failure]]);
         $chat = new StreamingChat(new RetryStreamingProvider($provider, new RetryPolicy(initialDelayMs: 0)), new Model('model'));
+
         try {
             iterator_to_array($chat->stream('Hi'));
             $this->fail('Interrupted stream must fail.');
@@ -245,9 +255,14 @@ class StreamingChatTest extends TestCase
             ScriptedStreamingProvider::turn(ScriptedChatProvider::answer('visible', usage: new TokenUsage(10, 5, 15)), 'visible'),
         ]);
         $collector = new UsageCollector();
-        $chat = new StreamingGuardChat(new StreamingChatUsage(new StreamingChat($provider, new Model('model')), $collector),
-            static function (): void { throw new RuntimeException('Rejected'); });
+        $chat = new StreamingGuardChat(
+            new StreamingChatUsage(new StreamingChat($provider, new Model('model')), $collector),
+            static function (): void {
+                throw new RuntimeException('Rejected');
+            }
+        );
         $types = [];
+
         try {
             foreach ($chat->stream('Hi') as $event) {
                 $types[] = $event->type;
@@ -265,8 +280,12 @@ class StreamingChatTest extends TestCase
         $provider = new ScriptedStreamingProvider([ScriptedStreamingProvider::turn(ScriptedChatProvider::answer(usage: new TokenUsage(1, 1, 2)))]);
         $collector = new UsageCollector();
         $guarded = 0;
-        $chat = new StreamingGuardChat(new StreamingChatUsage(new StreamingChat($provider, new Model('model')), $collector),
-            static function () use (&$guarded): void { $guarded++; });
+        $chat = new StreamingGuardChat(
+            new StreamingChatUsage(new StreamingChat($provider, new Model('model')), $collector),
+            static function () use (&$guarded): void {
+                $guarded++;
+            }
+        );
         $chat->chat('Hi');
         $this->assertSame(1, $guarded);
         $this->assertSame(2, $collector->snapshot()->get('total', 'token')->getValue());

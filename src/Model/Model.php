@@ -33,23 +33,28 @@ readonly class Model implements ModelInterface
         if (trim($name) === '') {
             throw new InvalidArgumentException('Model name must not be empty.');
         }
+
         foreach ($capabilities ?? [] as $capability) {
             if (!$capability instanceof Capability) {
                 throw new InvalidArgumentException('Capabilities must contain Capability enum values.');
             }
         }
+
         foreach ([$maxContextTokens, $maxOutputTokens] as $limit) {
             if ($limit !== null && $limit < 1) {
                 throw new InvalidArgumentException('Model token limits must be positive.');
             }
         }
+
         foreach ([...$unsupportedParameters, ...array_keys($parameterValues)] as $path) {
             $this->validateParameterPath($path);
         }
+
         foreach ($parameterValues as $values) {
             if (!is_array($values) || !array_is_list($values) || $values === []) {
                 throw new InvalidArgumentException('Allowed parameter values must be non-empty lists.');
             }
+
             foreach ($values as $value) {
                 if (!is_scalar($value) || (is_float($value) && !is_finite($value))) {
                     throw new InvalidArgumentException('Allowed parameter values must be finite scalar values.');
@@ -118,6 +123,7 @@ readonly class Model implements ModelInterface
     private function validateParameterPath(string $path): void
     {
         $parts = explode('.', $path);
+
         if ($path === '' || in_array('', $parts, true)
             || in_array($parts[0], ['model', 'messages', 'tools', 'functions', 'stream'], true)
             || array_intersect($parts, ['schema', 'properties', 'definitions', '$defs']) !== []) {

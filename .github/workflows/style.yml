@@ -1,0 +1,27 @@
+name: Coding style
+
+on:
+  push:
+    branches:
+      - main
+      - '*.x'
+  pull_request: ~
+
+jobs:
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: curl, fileinfo, gd, mbstring
+          tools: composer:v2
+          coverage: none
+
+      - name: Install stable dependencies
+        run: composer update --prefer-stable --prefer-dist --no-interaction --no-progress
+
+      - name: Check PHP formatting
+        run: composer run format:check

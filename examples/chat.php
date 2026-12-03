@@ -24,7 +24,7 @@ use Psr\Http\Message\ResponseInterface;
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 // A deterministic local transport: this example never makes a network request.
-$client = new class implements ClientInterface {
+$client = new class () implements ClientInterface {
     #[Override]
     public function sendRequest(RequestInterface $request): ResponseInterface
     {
@@ -71,7 +71,8 @@ foreach ([$first, $second, $branch] as $response) {
     printf("Tokens for this call: %d\n", $response->getUsage()->getTotalTokens());
 }
 
-printf("Histories: original=%d, first=%d, second=%d, branch=%d\n",
+printf(
+    "Histories: original=%d, first=%d, second=%d, branch=%d\n",
     count($request->getConversation()),
     count($first->toConversation()),
     count($second->toConversation()),

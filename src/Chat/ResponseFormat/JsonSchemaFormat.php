@@ -34,7 +34,7 @@ readonly class JsonSchemaFormat implements ResponseFormatInterface
                     'schema' => (object)$schema,
                     'strict' => $this->strict,
                 ],
-                fn($v) => null !== $v,
+                fn ($v) => null !== $v,
             ),
         ];
     }

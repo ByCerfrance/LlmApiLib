@@ -41,15 +41,18 @@ readonly class ModelChatBuilder implements BuilderInterface
         }
         $model = $context->model;
         $payload = (new PayloadBuilder())->build($value->jsonSerialize());
+
         foreach ($model->getUnsupportedParameters() as $path) {
             $this->validatePath($payload, $path, $model->getName());
         }
+
         foreach ($model->getParameterValues() as $path => $values) {
             $this->validatePath($payload, $path, $model->getName(), $values);
         }
 
         foreach (['max_completion_tokens', 'max_tokens'] as $field) {
             $maximum = $payload[$field] ?? null;
+
             if ($maximum !== null && $model->getMaxOutputTokens() !== null && $maximum > $model->getMaxOutputTokens()) {
                 throw new InvalidArgumentException(sprintf('Requested output exceeds the %d-token limit of model "%s".', $model->getMaxOutputTokens(), $model->getName()));
             }
@@ -62,9 +65,11 @@ readonly class ModelChatBuilder implements BuilderInterface
             'text' => Capability::TEXT,
             default => null,
         };
+
         if ($required !== null && $model->supports($required) === false) {
             throw new InvalidArgumentException(sprintf('Model "%s" does not support %s.', $model->getName(), $required->value));
         }
+
         if (isset($payload['reasoning_effort']) && $model->supports(Capability::REASONING) === false) {
             throw new InvalidArgumentException(sprintf('Model "%s" does not support reasoning.', $model->getName()));
         }
@@ -82,22 +87,27 @@ readonly class ModelChatBuilder implements BuilderInterface
         $parts = explode('.', $path);
         $key = array_pop($parts);
         $parent = &$payload;
+
         foreach ($parts as $part) {
             if (!isset($parent[$part]) || !is_array($parent[$part])) {
                 return;
             }
             $parent = &$parent[$part];
         }
+
         if (!isset($parent[$key])) {
             return;
         }
         $value = $parent[$key];
+
         if ($value instanceof BackedEnum) {
             $value = $value->value;
         }
+
         if ($allowed !== null && in_array($value, $allowed, true)) {
             return;
         }
+
         if ($this->policy === ParameterPolicy::STRICT && !in_array($path, self::PREFERENCES, true)) {
             throw new InvalidArgumentException(sprintf('Parameter "%s" is incompatible with model "%s".', $path, $model));
         }

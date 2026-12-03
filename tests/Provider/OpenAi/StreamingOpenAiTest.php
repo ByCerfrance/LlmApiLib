@@ -153,7 +153,10 @@ class StreamingOpenAiTest extends TestCase
         $this->assertSame('Hel', $iterator->current()->text);
         $this->assertSame(1, $response->readCount);
         $events = [];
-        while ($iterator->valid()) { $events[] = $iterator->current(); $iterator->next(); }
+        while ($iterator->valid()) {
+            $events[] = $iterator->current();
+            $iterator->next();
+        }
         $final = $events[array_key_last($events)]->response;
         $this->assertSame('Hello', (string) $final->getResult()->getMessage()->getContent());
         $this->assertSame(15, $final->getUsage()->getTotalTokens());
@@ -168,13 +171,16 @@ class StreamingOpenAiTest extends TestCase
     {
         $first = new ChunkResponse(str_split(
             $this->delta(['tool_calls' => [['index' => 0, 'id' => 'call', 'type' => 'function', 'function' => ['name' => 'double', 'arguments' => '{"n":']]]])
-            . $this->delta(['tool_calls' => [['index' => 0, 'function' => ['arguments' => '2}']]]], 'tool_calls') . "data: [DONE]\n\n", 7));
+            . $this->delta(['tool_calls' => [['index' => 0, 'function' => ['arguments' => '2}']]]], 'tool_calls') . "data: [DONE]\n\n",
+            7
+        ));
         $second = new ChunkResponse([$this->delta(['content' => '4'], 'stop') . $this->usage() . "data: [DONE]\n\n"]);
         $transport = new ChunkTransport([$first, $second]);
         $executions = 0;
         $tool = new Tool('double', 'Double', ['type' => 'object', 'required' => ['n']], function (array $args) use (&$executions, $first): string {
             $this->assertTrue($first->closed);
             $executions++;
+
             return (string) ($args['n'] * 2);
         });
         $events = iterator_to_array($this->chat($transport)->stream(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool))), false);
@@ -195,9 +201,12 @@ class StreamingOpenAiTest extends TestCase
     #[DataProvider('refusedStreams')]
     public function testRefusedStreamEmitsNoEventsAndKeepsTrailingUsage(array $deltas, string $finish): void
     {
-        $chunks = array_map(fn(array $delta): string => $this->delta($delta), $deltas);
-        $response = new ChunkResponse([...$chunks, $this->delta([], $finish), $this->usage(), "data: [DONE]\n\n"],
-            headers: ['content-type' => 'text/event-stream', 'x-request-id' => 'req-6']);
+        $chunks = array_map(fn (array $delta): string => $this->delta($delta), $deltas);
+        $response = new ChunkResponse(
+            [...$chunks, $this->delta([], $finish), $this->usage(), "data: [DONE]\n\n"],
+            headers: ['content-type' => 'text/event-stream', 'x-request-id' => 'req-6']
+        );
+
         try {
             foreach ($this->chat(new ChunkTransport([$response]))->stream('Hi') as $event) {
                 $this->fail('A refusal without an answer must not emit a chat event.');
@@ -228,6 +237,7 @@ class StreamingOpenAiTest extends TestCase
     public function testStreamingReferenceCostIncludesReasoningOnceAndKeepsMissingUsageUnknown(): void
     {
         $reference = new Pricing('USD', input: 1, output: 2, cachedInput: 1);
+
         foreach ([false, null, 0, 1000] as $cached) {
             $usageEvent = $cached === false ? '' : 'data: ' . json_encode([
                 'choices' => [],
@@ -238,6 +248,7 @@ class StreamingOpenAiTest extends TestCase
             $response = new ChunkResponse([$this->delta(['content' => 'Answer'], 'stop'), $usageEvent . "data: [DONE]\n\n"]);
             $events = iterator_to_array($this->chat(new ChunkTransport([$response]))->stream('Hi'), false);
             $usage = $events[array_key_last($events)]->response->getUsage();
+
             if ($cached === false) {
                 $this->assertNull($usage->getPromptTokens());
                 $this->assertNull($usage->getCompletionTokens());
@@ -268,10 +279,14 @@ class StreamingOpenAiTest extends TestCase
     {
         $response = new ChunkResponse([$this->delta(['tool_calls' => [['index' => 0, 'id' => 'call', 'type' => 'function',
             'function' => ['name' => 'work', 'arguments' => '{}']]]], 'tool_calls') . "data: [DONE]\n\n"]);
-        $tool = new Tool('work', 'Work', [], fn(): never => $this->fail('Cancelled tools must not execute.'));
+        $tool = new Tool('work', 'Work', [], fn (): never => $this->fail('Cancelled tools must not execute.'));
         $stream = $this->chat(new ChunkTransport([$response]))->stream(new ChatRequest(new Conversation(['Work']), tools: new ToolCollection($tool)));
+
         foreach ($stream as $event) {
-            if ($event->type === 'tool.started') { $stream->close(); break; }
+            if ($event->type === 'tool.started') {
+                $stream->close();
+                break;
+            }
         }
         $this->assertTrue($response->closed);
     }
@@ -280,8 +295,9 @@ class StreamingOpenAiTest extends TestCase
     {
         $response = new ChunkResponse([$this->delta(['tool_calls' => [['index' => 0, 'id' => 'call', 'type' => 'function',
             'function' => ['name' => 'work', 'arguments' => '{']]]], 'tool_calls') . "data: [DONE]\n\n"]);
-        $tool = new Tool('work', 'Work', [], fn(): never => $this->fail('Malformed arguments must not execute.'));
+        $tool = new Tool('work', 'Work', [], fn (): never => $this->fail('Malformed arguments must not execute.'));
         $stream = $this->chat(new ChunkTransport([$response]))->stream(new ChatRequest(new Conversation(['Work']), tools: new ToolCollection($tool)));
+
         try {
             iterator_to_array($stream);
             $this->fail('Invalid arguments must fail at turn assembly.');
@@ -295,6 +311,7 @@ class StreamingOpenAiTest extends TestCase
     {
         $response = new ChunkResponse([$this->delta(['content' => 'visible'])]);
         $transport = new ChunkTransport([$response]);
+
         try {
             iterator_to_array($this->chat($transport, true)->stream('Hi'));
             $this->fail('Interrupted stream must fail.');
@@ -319,11 +336,18 @@ class StreamingOpenAiTest extends TestCase
     {
         $response = new ChunkResponse([$this->delta(['content' => 'visible'], 'stop') . $this->usage() . "data: [DONE]\n\n"]);
         $collector = new UsageCollector();
-        $chat = new StreamingGuardChat(new StreamingChatUsage($this->chat(new ChunkTransport([$response])), $collector),
-            static function (): void { throw new RuntimeException('Rejected'); });
+        $chat = new StreamingGuardChat(
+            new StreamingChatUsage($this->chat(new ChunkTransport([$response])), $collector),
+            static function (): void {
+                throw new RuntimeException('Rejected');
+            }
+        );
         $types = [];
+
         try {
-            foreach ($chat->stream('Hi') as $event) { $types[] = $event->type; }
+            foreach ($chat->stream('Hi') as $event) {
+                $types[] = $event->type;
+            }
             $this->fail('Guard must reject.');
         } catch (GuardException) {
             $this->assertSame(['text.delta'], $types);
@@ -335,6 +359,7 @@ class StreamingOpenAiTest extends TestCase
     private function chat(ChunkTransport $transport, bool $retry = false): StreamingChat
     {
         $provider = new StreamingOpenAi('key', $this->createStub(ClientInterface::class), $transport);
+
         return new StreamingChat($retry ? new RetryStreamingProvider($provider, new RetryPolicy(initialDelayMs: 0)) : $provider, new Model('model'));
     }
 

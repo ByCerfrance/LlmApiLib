@@ -122,7 +122,8 @@ class ModelConstraintsTest extends TestCase
         );
         (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('text', [Capability::TEXT])))->chat(
             new ChatRequest(new Conversation([new UserMessage(new ArrayContent(
-                new TextContent('## Instructions', format: TextFormat::MARKDOWN), new RawJsonContent($json),
+                new TextContent('## Instructions', format: TextFormat::MARKDOWN),
+                new RawJsonContent($json),
             ))])),
         );
     }
@@ -206,7 +207,7 @@ class ModelConstraintsTest extends TestCase
         $logger->expects($this->once())->method('debug');
         $logger->expects($this->exactly(2))->method('warning')->with(
             'Unsupported generation parameter omitted.',
-            $this->callback(static fn(array $context): bool => $context['model'] === 'fixed'
+            $this->callback(static fn (array $context): bool => $context['model'] === 'fixed'
                 && in_array($context['parameter'], ['temperature', 'response_format.json_schema.strict'], true)),
         );
         $client = $this->createMock(ClientInterface::class);
@@ -222,8 +223,11 @@ class ModelConstraintsTest extends TestCase
         );
         $provider = new Generic('https://example.test/chat', 'key', $client, logger: $logger, parameterPolicy: ParameterPolicy::OMIT_UNSUPPORTED);
         $model = new Model('fixed', tunable: false, unsupportedParameters: ['response_format.json_schema.strict']);
-        (new Chat($provider, $model))->chat(new ChatRequest(new Conversation(['Hi']), temperature: 0,
-            responseFormat: new JsonSchemaFormat('answer', ['type' => 'object', 'properties' => ['temperature' => ['type' => 'number']]], strict: true)));
+        (new Chat($provider, $model))->chat(new ChatRequest(
+            new Conversation(['Hi']),
+            temperature: 0,
+            responseFormat: new JsonSchemaFormat('answer', ['type' => 'object', 'properties' => ['temperature' => ['type' => 'number']]], strict: true)
+        ));
     }
 
     /** @return iterable<string, array{Model}> */
@@ -237,8 +241,10 @@ class ModelConstraintsTest extends TestCase
     public function testUnsupportedServiceTierIsOmittedEvenWhenStrict(Model $model): void
     {
         $logger = $this->createMock(LoggerInterface::class);
-        $logger->expects($this->once())->method('warning')->with('Unsupported generation parameter omitted.',
-            ['parameter' => 'service_tier', 'model' => $model->getName()]);
+        $logger->expects($this->once())->method('warning')->with(
+            'Unsupported generation parameter omitted.',
+            ['parameter' => 'service_tier', 'model' => $model->getName()]
+        );
         $client = $this->createMock(ClientInterface::class);
         $client->expects($this->once())->method('sendRequest')->willReturnCallback(
             function (RequestInterface $request): ResponseInterface {
@@ -263,10 +269,13 @@ class ModelConstraintsTest extends TestCase
                 return array_shift($responses);
             },
         );
-        $route = static fn(string $id, Model $model): ModelProvider => new ModelProvider(new Generic('https://example.test/chat', 'key', $client, id: $id), $model);
+        $route = static fn (string $id, Model $model): ModelProvider => new ModelProvider(new Generic('https://example.test/chat', 'key', $client, id: $id), $model);
         $first = new Model('with-tier');
-        $failover = new FailoverProvider($route('first', $first), $route('second', new Model('no-tier', unsupportedParameters: ['service_tier'])),
-            $route('third', new Model('with-tier-too')));
+        $failover = new FailoverProvider(
+            $route('first', $first),
+            $route('second', new Model('no-tier', unsupportedParameters: ['service_tier'])),
+            $route('third', new Model('with-tier-too'))
+        );
         (new Chat($failover, $first))->chat(new ChatRequest(new Conversation(['Hi']), serviceTier: ServiceTier::FLEX));
         $this->assertSame(['with-tier', 'no-tier', 'with-tier-too'], array_column($bodies, 'model'));
         $this->assertSame('flex', $bodies[0]['service_tier']);

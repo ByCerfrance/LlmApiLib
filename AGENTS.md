@@ -29,6 +29,10 @@ vendor/bin/phpunit --coverage-text
 
 # Run static analysis (PHPStan)
 composer run analyse
+
+# Apply PHP CS Fixer, or check formatting without writing files
+composer run format
+composer run format:check
 ```
 
 PHPUnit is configured via `phpunit.xml.dist`. The test suite is strict: it enforces coverage

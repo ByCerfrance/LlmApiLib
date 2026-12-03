@@ -1,0 +1,2 @@
+# Commits ignored by `git blame`: mechanical changes such as formatting, one full SHA per line.
+# Use it locally with: git config --local blame.ignoreRevsFile .git-blame-ignore-revs

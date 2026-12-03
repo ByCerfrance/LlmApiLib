@@ -125,6 +125,7 @@ class OpenAiCompatibleChatTest extends TestCase
         $this->assertSame(['Reply in French.', 'Explain crop rotation.', 'Answer 1', 'Give an example.'], array_column($requests[1]['messages'], 'content'));
         $this->assertSame('Summarize instead.', $requests[2]['messages'][3]['content']);
         $this->assertSame('Answer 1', $requests[2]['messages'][2]['content']);
+
         foreach ($requests as $payload) {
             $this->assertSame('requested-model', $payload['model']);
             $this->assertSame(250, $payload['max_completion_tokens']);
@@ -179,8 +180,12 @@ class OpenAiCompatibleChatTest extends TestCase
             },
         );
         $chat = new Chat(
-            new Generic('https://example.test/chat', 'key', $client), new Model('model'),
-            maxTokens: 500, temperature: 0.8, topP: 0.9, reasoningEffort: ReasoningEffort::HIGH,
+            new Generic('https://example.test/chat', 'key', $client),
+            new Model('model'),
+            maxTokens: 500,
+            temperature: 0.8,
+            topP: 0.9,
+            reasoningEffort: ReasoningEffort::HIGH,
         );
         $request = new ChatRequest(new Conversation(['Hi']), temperature: 0, topP: 0, reasoningEffort: ReasoningEffort::NONE);
         $chat->chat($request);
@@ -326,7 +331,7 @@ class OpenAiCompatibleChatTest extends TestCase
     public function testTransportFailurePreservesCauseWithoutExposingItsMessage(): void
     {
         $client = $this->createMock(ClientInterface::class);
-        $failure = new class('sensitive transport details') extends RuntimeException implements NetworkExceptionInterface {
+        $failure = new class ('sensitive transport details') extends RuntimeException implements NetworkExceptionInterface {
             #[\Override]
             public function getRequest(): RequestInterface
             {
@@ -334,6 +339,7 @@ class OpenAiCompatibleChatTest extends TestCase
             }
         };
         $client->expects($this->once())->method('sendRequest')->willThrowException($failure);
+
         try {
             (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
             $this->fail('A transport failure must not produce a response.');
@@ -347,6 +353,7 @@ class OpenAiCompatibleChatTest extends TestCase
     {
         $client = $this->createMock(ClientInterface::class);
         $client->expects($this->once())->method('sendRequest')->willReturn(new Response('private provider details', 401, headers: ['x-request-id' => 'req-1']));
+
         try {
             (new Chat(new Generic('https://example.test/chat', 'key', $client, id: 'custom'), new Model('model')))->chat('Hi');
             $this->fail('An HTTP failure must not produce a response.');
@@ -363,6 +370,7 @@ class OpenAiCompatibleChatTest extends TestCase
     {
         $client = $this->createMock(ClientInterface::class);
         $client->expects($this->once())->method('sendRequest')->willReturn(new Response('{'));
+
         try {
             (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
             $this->fail('Malformed JSON must fail.');
@@ -383,12 +391,14 @@ class OpenAiCompatibleChatTest extends TestCase
     public function testRefusalWithoutAnAnswerCarriesSafeMetadata(array $fields, ?string $finish, bool $hasUsage): void
     {
         $data = ['choices' => [['message' => ['role' => 'assistant', 'content' => null, ...$fields], 'finish_reason' => $finish]]];
+
         if ($hasUsage) {
             $data['usage'] = ['prompt_tokens' => 10, 'completion_tokens' => 5, 'total_tokens' => 15,
                 'prompt_tokens_details' => ['cached_tokens' => 0]];
         }
         $client = $this->createStub(ClientInterface::class);
         $client->method('sendRequest')->willReturn(new Response(json_encode($data, JSON_THROW_ON_ERROR), headers: ['x-request-id' => 'req-6']));
+
         try {
             (new Chat(new Generic('https://example.test/chat', 'key', $client, id: 'custom'), new Model('model')))->chat('Hi');
             $this->fail('A refusal without an answer must fail.');
@@ -400,6 +410,7 @@ class OpenAiCompatibleChatTest extends TestCase
             $this->assertSame('custom', $failure->getProviderId());
             $this->assertStringNotContainsString('private', $failure->getMessage());
             $this->assertNull($failure->getPrevious());
+
             if ($hasUsage) {
                 $this->assertEquals(new TokenUsage(10, 5, 15, 0), $failure->getReportedUsage());
             } else {
@@ -412,6 +423,7 @@ class OpenAiCompatibleChatTest extends TestCase
     {
         $client = $this->createStub(ClientInterface::class);
         $client->method('sendRequest')->willReturn(new Response('{"choices":[{"message":{"role":"assistant","content":null,"refusal":null},"finish_reason":"stop"}]}'));
+
         try {
             (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
             $this->fail('A choice without text, tool calls or a refusal signal is invalid.');

@@ -28,6 +28,7 @@ readonly class RetryPolicy
             return null;
         }
         $serverDelay = $failure?->getRetryAfterMs() ?? 0;
+
         if ($serverDelay > $this->maxDelayMs) {
             return null;
         }

@@ -121,6 +121,7 @@ class OpenAiTest extends OpenAiCompatibleTestCase
     public function testReferenceCostIncludesReasoningOnceRegardlessOfCacheHits(): void
     {
         $reference = new Pricing('USD', input: 1, output: 2, cachedInput: 1);
+
         foreach ([null, 0, 1000] as $cached) {
             $client = $this->createMock(ClientInterface::class);
             $client->expects($this->once())->method('sendRequest')->willReturn(new Response(json_encode([

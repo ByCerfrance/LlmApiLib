@@ -34,6 +34,7 @@ readonly class PromptNormalizer implements PromptNormalizerInterface
         if (!array_is_list($targets)) {
             throw new InvalidArgumentException('Prompt targets must be a list.');
         }
+
         foreach ($targets as $target) {
             if (!$target instanceof PromptTarget) {
                 throw new InvalidArgumentException('Expected PromptTarget values.');
@@ -52,6 +53,7 @@ readonly class PromptNormalizer implements PromptNormalizerInterface
     {
         $messages = [];
         $changed = false;
+
         foreach ($request->getConversation() as $message) {
             $target = match ($message->getRole()) {
                 RoleEnum::SYSTEM => PromptTarget::SYSTEM,
@@ -70,15 +72,18 @@ readonly class PromptNormalizer implements PromptNormalizerInterface
     private function normalizeImageRequest(ImageRequestInterface $request): ImageRequestInterface
     {
         $prompt = $request->getPrompt();
+
         if ($this->textNormalizer !== null && in_array(PromptTarget::IMAGE_PROMPT, $this->targets, true)) {
             $prompt = $this->textNormalizer->normalize($prompt, $this->textFormat);
         }
         $images = $request->getImages();
+
         if ($this->imageNormalizer !== null && in_array(PromptTarget::IMAGE_REFERENCE, $this->targets, true)) {
             foreach ($images as $index => $image) {
                 $images[$index] = $this->imageNormalizer->normalize($image);
             }
         }
+
         if ($prompt === $request->getPrompt() && $images === $request->getImages()) {
             return $request;
         }

@@ -6,7 +6,7 @@ namespace ByCerfrance\LlmApiLib\Tool;
 
 use Override;
 
-readonly abstract class AbstractTool implements ToolInterface
+abstract readonly class AbstractTool implements ToolInterface
 {
     /**
      * @param string $name Tool name (must match pattern ^[a-zA-Z0-9_-]+$)

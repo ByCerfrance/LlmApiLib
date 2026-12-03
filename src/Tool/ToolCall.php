@@ -46,8 +46,10 @@ readonly class ToolCall implements JsonSerializable
             throw new RuntimeException('Invalid function invocation in provider response.');
         }
         $json = $data['function']['arguments'];
+
         try {
             $arguments = json_decode($json, flags: JSON_THROW_ON_ERROR);
+
             if (!$arguments instanceof stdClass) {
                 throw new RuntimeException('Tool arguments must be a JSON object.');
             }

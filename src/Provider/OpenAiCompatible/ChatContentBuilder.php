@@ -34,14 +34,18 @@ readonly class ChatContentBuilder implements BuilderInterface
             throw new InvalidArgumentException('Expected a root chat payload.');
         }
         $payload = (new PayloadBuilder())->build($value->jsonSerialize());
+
         foreach ($payload['tools'] ?? [] as $index => $tool) {
             $schema = $tool['function']['parameters'] ?? null;
+
             if (is_array($schema) || is_object($schema)) {
                 $payload['tools'][$index]['function']['parameters'] = ToolSchema::normalize($schema);
             }
         }
+
         foreach ($payload['messages'] ?? [] as $index => $message) {
             $content = $message['content'] ?? null;
+
             if (is_array($content)) {
                 $payload['messages'][$index]['content'] = isset($content['type']) ? [$content] : $content;
             }

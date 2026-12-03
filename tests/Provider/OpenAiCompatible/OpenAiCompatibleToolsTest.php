@@ -90,8 +90,12 @@ class OpenAiCompatibleToolsTest extends TestCase
 {
     public function testToolRoundTripSerialization(): void
     {
-        $tool = new Tool('calculate', 'Calculate', ['type' => 'object', 'properties' => ['n' => ['type' => 'integer']]],
-            static fn(array $args): string => (string) ($args['n'] * 2));
+        $tool = new Tool(
+            'calculate',
+            'Calculate',
+            ['type' => 'object', 'properties' => ['n' => ['type' => 'integer']]],
+            static fn (array $args): string => (string) ($args['n'] * 2)
+        );
         $requests = [];
         $chat = $this->chat([$this->toolTurn([['one', '{"n":2}']]), $this->finalTurn()], $requests);
         $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool), toolChoice: ToolChoice::REQUIRED));
@@ -108,7 +112,7 @@ class OpenAiCompatibleToolsTest extends TestCase
 
     public function testSeveralCallsInOneTurnAndOriginalArgumentsArePreserved(): void
     {
-        $tool = new Tool('calculate', 'Calculate', [], static fn(): string => 'done');
+        $tool = new Tool('calculate', 'Calculate', [], static fn (): string => 'done');
         $requests = [];
         $chat = $this->chat([$this->toolTurn([['one', '{"options":{}}'], ['two', '{}']]), $this->finalTurn()], $requests);
         $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool), parallelToolCalls: true));
@@ -129,7 +133,7 @@ class OpenAiCompatibleToolsTest extends TestCase
     #[DataProvider('malformedArguments')]
     public function testMalformedArgumentsNeverExecute(string $arguments): void
     {
-        $tool = new Tool('calculate', 'Calculate', [], fn(): never => $this->fail('Malformed JSON must never execute.'));
+        $tool = new Tool('calculate', 'Calculate', [], fn (): never => $this->fail('Malformed JSON must never execute.'));
         $requests = [];
         $chat = $this->chat([$this->toolTurn([['one', $arguments]])], $requests);
         $this->expectException(RuntimeException::class);
@@ -138,7 +142,7 @@ class OpenAiCompatibleToolsTest extends TestCase
 
     public function testDuplicateIdsInOneResponseAreRejectedBeforeAnyExecution(): void
     {
-        $tool = new Tool('calculate', 'Calculate', [], fn(): never => $this->fail('Duplicate IDs must never execute.'));
+        $tool = new Tool('calculate', 'Calculate', [], fn (): never => $this->fail('Duplicate IDs must never execute.'));
         $requests = [];
         $chat = $this->chat([$this->toolTurn([['one', '{}'], ['one', '{}']])], $requests);
         $this->expectException(RuntimeException::class);
@@ -164,7 +168,7 @@ class OpenAiCompatibleToolsTest extends TestCase
     /** @param list<array{string, string}> $calls Identifier and JSON arguments of each call. */
     private function toolTurn(array $calls): array
     {
-        $toolCalls = array_map(static fn(array $call): array => [
+        $toolCalls = array_map(static fn (array $call): array => [
             'id' => $call[0], 'type' => 'function', 'function' => ['name' => 'calculate', 'arguments' => $call[1]],
             'extra_content' => ['google' => ['thought_signature' => 'signature']],
         ], $calls);

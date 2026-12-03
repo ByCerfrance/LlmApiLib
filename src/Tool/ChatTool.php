@@ -45,7 +45,7 @@ readonly class ChatTool extends AbstractTool
         $request = $type instanceof ReflectionNamedType && $type->getName() === 'array'
             ? ($this->promptBuilder)($arguments)
             : ($this->promptBuilder)(...array_intersect_key($arguments, array_flip(array_map(
-                static fn(ReflectionParameter $parameter): string => $parameter->getName(),
+                static fn (ReflectionParameter $parameter): string => $parameter->getName(),
                 $parameters,
             ))));
         $content = $this->chat->chat($request)->getResult()->getMessage()->getContent();

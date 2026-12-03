@@ -40,9 +40,11 @@ readonly class TextNormalizer implements TextNormalizerInterface
         if ($format === TextFormat::MARKDOWN) {
             return $this->minifyJson ? $this->normalizeMarkdown($text) : $text;
         }
+
         if ($this->isJsonDocument($text)) {
             return $this->minifyJson ? $this->minifyJsonDocument($text) : $text;
         }
+
         if ($format !== TextFormat::PLAIN_TEXT) {
             return $text;
         }
@@ -50,9 +52,11 @@ readonly class TextNormalizer implements TextNormalizerInterface
         if ($this->normalizeLineEndings) {
             $text = str_replace(["\r\n", "\r"], "\n", $text);
         }
+
         if ($this->collapseSpaces) {
             $text = preg_replace('/[ \t]+/', ' ', $text);
         }
+
         if ($this->trimLineEnds || $this->maxConsecutiveBlankLines !== null) {
             $text = $this->normalizeLines($text);
         }
@@ -84,6 +88,7 @@ readonly class TextNormalizer implements TextNormalizerInterface
         for ($index = 0; $index < $count; $index += 2) {
             $line = $parts[$index];
             $ending = $parts[$index + 1] ?? '';
+
             if ($opening === null) {
                 if (preg_match('/^( {0,3})(`{3,}|~{3,})([^\r\n]*)$/D', $line, $matches)
                     && ($matches[2][0] !== '`' || !str_contains($matches[3], '`'))) {
@@ -121,8 +126,10 @@ readonly class TextNormalizer implements TextNormalizerInterface
         $length = strlen($text);
         for ($index = 0; $index < $length; $index++) {
             $character = $text[$index];
+
             if ($inString) {
                 $result .= $character;
+
                 if ($escaped) {
                     $escaped = false;
                 } elseif ($character === '\\') {
@@ -150,8 +157,10 @@ readonly class TextNormalizer implements TextNormalizerInterface
         for ($index = 0; $index < $count; $index += 2) {
             $line = $this->trimLineEnds ? rtrim($parts[$index], " \t") : $parts[$index];
             $ending = $parts[$index + 1] ?? '';
+
             if ($ending !== '' && trim($line, " \t") === '') {
                 $blankLines++;
+
                 if ($this->maxConsecutiveBlankLines !== null && $blankLines > $this->maxConsecutiveBlankLines) {
                     continue;
                 }

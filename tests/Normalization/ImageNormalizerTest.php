@@ -46,6 +46,7 @@ class ImageNormalizerTest extends TestCase
             ImagickImageNormalizer::class => extension_loaded('imagick'),
             default => extension_loaded('gd') || extension_loaded('imagick'),
         };
+
         if (!$available) {
             self::markTestSkipped('Optional image backend is not installed.');
         }
@@ -59,6 +60,7 @@ class ImageNormalizerTest extends TestCase
     private static function png(): string
     {
         $pixels = str_repeat("\0" . str_repeat("\xff\0\0\x80", 40), 20);
+
         return "\x89PNG\r\n\x1a\n"
             . self::chunk('IHDR', pack('NNCCCCC', 40, 20, 8, 6, 0, 0, 0))
             . self::chunk('IDAT', gzcompress($pixels)) . self::chunk('IEND', '');
@@ -80,6 +82,7 @@ class ImageNormalizerTest extends TestCase
         self::assertSame('data:image/png;base64,' . base64_encode($bytes), $input->getUrl());
         self::assertSame($output, $normalizer->normalize($input));
         self::assertSame($output, $normalizer->normalize($output));
+
         if (extension_loaded('gd')) {
             $decoded = imagecreatefromstring($result);
             self::assertGreaterThan(0, imagecolorsforindex($decoded, imagecolorat($decoded, 0, 0))['alpha']);
@@ -91,6 +94,7 @@ class ImageNormalizerTest extends TestCase
     {
         $this->requireBackend($class);
         $input = new ImageContent(ImageAsset::fromBytes(self::png(), 'image/png'));
+
         foreach (['jpeg', 'webp'] as $format) {
             $normalizer = new $class(maxWidth: 100, maxHeight: 100, quality: 70, format: $format);
             $output = $normalizer->normalize($input);
@@ -109,10 +113,12 @@ class ImageNormalizerTest extends TestCase
     {
         $this->requireBackend($class);
         $normalizer = new $class(maxWidth: 10);
+
         foreach ([new ImageUrlContent('https://example.invalid/image.png'), new ImageContent(new ImageAsset(null, url: 'https://example.invalid/image.png'))] as $remote) {
             self::assertSame($remote, $normalizer->normalize($remote));
         }
         $path = tempnam(sys_get_temp_dir(), 'llm-normalization-');
+
         try {
             file_put_contents($path, self::png());
             $input = new ImageContent(ImageAsset::fromLocalFile($path, 'image/png'));
@@ -188,7 +194,7 @@ class ImageNormalizerTest extends TestCase
     public function testCustomImageSubtypeRetainsItsRepresentation(string $class): void
     {
         $this->requireBackend($class);
-        $image = new readonly class(ImageAsset::fromBytes(self::png(), 'image/png')) extends ImageContent {};
+        $image = new readonly class (ImageAsset::fromBytes(self::png(), 'image/png')) extends ImageContent {};
         self::assertSame($image, (new $class(maxWidth: 1))->normalize($image));
     }
 
@@ -196,6 +202,7 @@ class ImageNormalizerTest extends TestCase
     public function testEveryExifOrientationPreservesVisualCorners(string $class): void
     {
         $this->requireBackend($class);
+
         if (!extension_loaded('gd')) {
             self::markTestSkipped('GD is used to inspect output pixels.');
         }
@@ -207,6 +214,7 @@ class ImageNormalizerTest extends TestCase
             }
         }
         $expectedCorners = [1 => 0xff0000, 2 => 0x00ff00, 3 => 0xffff00, 4 => 0x0000ff, 5 => 0xff0000, 6 => 0x0000ff, 7 => 0xffff00, 8 => 0x00ff00];
+
         foreach ($expectedCorners as $orientation => $expectedCorner) {
             $exif = "MM\0\x2a" . pack('N', 8) . pack('n', 1) . pack('nnNnnN', 0x0112, 3, 1, $orientation, 0, 0);
             $bytes = "\x89PNG\r\n\x1a\n" . self::chunk('IHDR', pack('NNCCCCC', 40, 20, 8, 6, 0, 0, 0))
@@ -214,6 +222,7 @@ class ImageNormalizerTest extends TestCase
             $output = (new $class(maxWidth: 10, maxHeight: 10))->normalize(new ImageContent(ImageAsset::fromBytes($bytes, 'image/png')));
             $decoded = imagecreatefromstring($output->image->getBytes());
             $color = imagecolorsforindex($decoded, imagecolorat($decoded, 0, 0));
+
             foreach (['red' => 16, 'green' => 8, 'blue' => 0] as $channel => $shift) {
                 self::assertEqualsWithDelta(($expectedCorner >> $shift) & 0xff, $color[$channel], 15, sprintf('Orientation %d, channel %s', $orientation, $channel));
             }

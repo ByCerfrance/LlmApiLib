@@ -30,7 +30,7 @@ readonly class AssistantMessage extends Message
 
         $this->toolCalls = array_values(array_filter(
             $toolCalls,
-            fn($v) => $v instanceof ToolCall,
+            fn ($v) => $v instanceof ToolCall,
         ));
     }
 

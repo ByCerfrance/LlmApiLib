@@ -32,7 +32,7 @@ class ScriptedStreamingProvider implements StreamingChatProviderInterface
     public static function turn(ChatResultInterface $result, string ...$deltas): array
     {
         return [
-            ...array_map(static fn(string $text): ProviderStreamEvent => new ProviderStreamEvent('text.delta', $text), $deltas),
+            ...array_map(static fn (string $text): ProviderStreamEvent => new ProviderStreamEvent('text.delta', $text), $deltas),
             new ProviderStreamEvent('turn.completed', result: $result),
         ];
     }
@@ -60,12 +60,14 @@ class ScriptedStreamingProvider implements StreamingChatProviderInterface
     {
         $this->requests[] = $request;
         $events = array_shift($this->script) ?? throw new LogicException('No scripted turn left.');
+
         try {
             foreach ($events as $event) {
                 if ($event instanceof Throwable) {
                     throw $event;
                 }
                 yield $event;
+
                 if ($control->isClosed()) {
                     return;
                 }

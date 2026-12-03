@@ -105,6 +105,7 @@ class OpenAiImagesTest extends TestCase
     {
         $requests = [];
         $path = tempnam(sys_get_temp_dir(), 'openai-image-');
+
         try {
             $images = array_slice([
                 ImageAsset::fromLocalFile($path, 'image/png'),
@@ -123,6 +124,7 @@ class OpenAiImagesTest extends TestCase
             $this->assertSame(2, $body['n']);
             $this->assertSame('high', $body['quality']);
             $this->assertSame('1536x1024', $body['size']);
+
             foreach ($images as $index => $image) {
                 $this->assertSame(['image_url' => sprintf('data:%s;base64,%s', $image->mimeType, base64_encode($image->getBytes()))], $body['images'][$index]);
             }
@@ -251,6 +253,7 @@ class OpenAiImagesTest extends TestCase
     {
         $requests = [];
         $generator = new ImageGenerator(new OpenAiImages('key', $this->client([new Response($body)], $requests)), new Model('gpt-image-1.5'));
+
         try {
             $generator->generate('Draw');
             $this->fail('Malformed image data must fail.');
@@ -324,9 +327,11 @@ class OpenAiImagesTest extends TestCase
             static function (RequestInterface $request) use (&$responses, &$requests): ResponseInterface {
                 $requests[] = ['uri' => (string) $request->getUri(), 'key' => $request->getHeaderLine('x-goog-api-key'),
                     'authorization' => $request->getHeaderLine('Authorization'), 'body' => json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR)];
+
                 return array_shift($responses);
             },
         );
+
         return $client;
     }
 }

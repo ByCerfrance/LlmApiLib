@@ -32,16 +32,20 @@ readonly class OpenAiChatBuilder implements BuilderInterface
             throw new InvalidArgumentException('Expected a root chat payload.');
         }
         $payload = $value->jsonSerialize();
+
         foreach ($payload['messages'] ?? [] as $index => $message) {
             $parts = $message['content'] ?? null;
+
             if (!is_array($parts)) {
                 continue;
             }
+
             foreach ($parts as $partIndex => $part) {
                 if (($part['type'] ?? null) !== 'document_url') {
                     continue;
                 }
                 $url = $part['document_url']['url'] ?? '';
+
                 if (!is_string($url) || !str_starts_with($url, 'data:application/pdf;base64,')) {
                     throw new InvalidArgumentException('OpenAI chat document input requires inline PDF data; use DocumentUrlContent::fromFile().');
                 }

@@ -55,7 +55,8 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
 
     /** @param array<string, mixed> $generationConfig Additional native generation options. */
     public function __construct(
-        #[SensitiveParameter] private string $apiKey,
+        #[SensitiveParameter]
+        private string $apiKey,
         ClientInterface $client,
         private string $id = 'GoogleNative',
         private array $generationConfig = [],
@@ -78,14 +79,17 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
     public function complete(ProviderChatRequestInterface $request): ChatResultInterface
     {
         $input = $request->getRequest();
+
         foreach ($input->requiredCapabilities() as $capability) {
             if ($request->getModel()->supports($capability) === false) {
                 throw new InvalidArgumentException(sprintf('Model does not support %s.', $capability->value));
             }
         }
+
         if ($input->getReasoningEffort() !== null || $input->getParallelToolCalls() !== null) {
             throw new InvalidArgumentException('Native Google reasoning effort and parallel-call mappings are not configured; use native generationConfig for thinking settings.');
         }
+
         if ($input->getImageConfig() !== null && !in_array(OutputModality::IMAGE, $input->getOutputModalities() ?? [], true)) {
             throw new InvalidArgumentException('Image configuration requires explicit IMAGE output modality.');
         }
@@ -93,22 +97,27 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
             'temperature' => $input->getTemperature(), 'top_p' => $input->getTopP(),
             'max_completion_tokens' => $input->getMaxTokens(), 'seed' => $input->getSeed(), 'response_format' => $input->getResponseFormat(),
             'service_tier' => $input->getServiceTier(),
-        ], static fn(mixed $value): bool => $value !== null)), new BuildContext($this, $request->getModel()))->jsonSerialize();
+        ], static fn (mixed $value): bool => $value !== null)), new BuildContext($this, $request->getModel()))->jsonSerialize();
         $config = $this->generationConfig;
+
         foreach (['temperature' => 'temperature', 'top_p' => 'topP', 'max_completion_tokens' => 'maxOutputTokens', 'seed' => 'seed'] as $key => $native) {
             if (isset($normalized[$key])) {
                 $config[$native] = $normalized[$key];
             }
         }
+
         if ($input->getOutputModalities() !== null) {
-            $config['responseModalities'] = array_map(static fn(OutputModality $value): string => $value->value, $input->getOutputModalities());
+            $config['responseModalities'] = array_map(static fn (OutputModality $value): string => $value->value, $input->getOutputModalities());
         }
+
         if ($input->getImageConfig() !== null) {
             $config['imageConfig'] = $input->getImageConfig();
         }
         $format = $normalized['response_format'] ?? null;
+
         if ($format !== null) {
             $config['responseMimeType'] = ($format['type'] ?? null) === 'text' ? 'text/plain' : 'application/json';
+
             if (($format['type'] ?? null) === 'json_schema') {
                 $config['responseJsonSchema'] = $format['json_schema']['schema'];
             }
@@ -117,12 +126,14 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         $contents = [];
         $system = [];
         $calls = [];
+
         foreach ($input->getConversation() as $message) {
             if ($message instanceof AssistantMessage) {
                 foreach ($message->getToolCalls() as $call) {
                     $calls[$call->id] = $call;
                 }
             }
+
             if ($message instanceof ProviderAssistantMessage) {
                 if ($message->protocol !== self::PROTOCOL || $message->providerId !== $this->id || $message->modelName !== $request->getModel()->getName()) {
                     throw new InvalidArgumentException('Native continuation belongs to a different protocol, provider or model.');
@@ -130,13 +141,16 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 $contents[] = $message->getNativeContent();
                 continue;
             }
+
             if ($message instanceof ToolResult) {
                 $call = $calls[$message->getToolCallId()] ?? throw new InvalidArgumentException('Tool response has no native invocation.');
                 $functionResponse = ['name' => $call->name, 'response' => ['result' => $message->getContentText()]];
+
                 if (isset($call->additionalFields['google_native_id'])) {
                     $functionResponse['id'] = $call->additionalFields['google_native_id'];
                 }
                 $lastIndex = array_key_last($contents);
+
                 if ($lastIndex !== null && ($contents[$lastIndex]['role'] ?? null) === 'user'
                     && is_array($contents[$lastIndex]['parts'][0] ?? null) && isset($contents[$lastIndex]['parts'][0]['functionResponse'])) {
                     $contents[$lastIndex]['parts'][] = ['functionResponse' => $functionResponse];
@@ -146,10 +160,12 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 continue;
             }
             $parts = $this->parts($message->getContent());
+
             if ($message->getRole() === RoleEnum::SYSTEM) {
                 if ($contents !== []) {
                     throw new InvalidArgumentException('Native system instructions must precede conversation messages.');
                 }
+
                 foreach ($parts as $part) {
                     if (!isset($part['text'])) {
                         throw new InvalidArgumentException('Native system instructions must be text.');
@@ -158,28 +174,43 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 array_push($system, ...$parts);
                 continue;
             }
+
             if ($message instanceof AssistantMessage && $message->hasToolCalls()) {
                 throw new InvalidArgumentException('Function-call history requires native continuation metadata.');
             }
+
             if (!in_array($message->getRole(), [RoleEnum::USER, RoleEnum::ASSISTANT], true)) {
                 throw new InvalidArgumentException('Unsupported native message role.');
             }
             $contents[] = ['role' => $message->getRole() === RoleEnum::ASSISTANT ? 'model' : 'user', 'parts' => $parts];
         }
+
         if ($contents === []) {
             throw new InvalidArgumentException('A native chat requires user content.');
         }
         $body = ['contents' => $contents];
         $tier = self::serviceTier($normalized['service_tier'] ?? null);
-        if ($tier !== null) { $body['serviceTier'] = $tier; }
-        if ($config !== []) { $body['generationConfig'] = $config; }
-        if ($system !== []) { $body['systemInstruction'] = ['parts' => $system]; }
+
+        if ($tier !== null) {
+            $body['serviceTier'] = $tier;
+        }
+
+        if ($config !== []) {
+            $body['generationConfig'] = $config;
+        }
+
+        if ($system !== []) {
+            $body['systemInstruction'] = ['parts' => $system];
+        }
+
         if ($input->getTools() !== null && count($input->getTools()) > 0) {
             $declarations = [];
+
             foreach ($input->getTools() as $tool) {
                 $declarations[] = ['name' => $tool->getName(), 'description' => $tool->getDescription(), 'parametersJsonSchema' => ToolSchema::normalize($tool->getParameters())];
             }
             $body['tools'] = [['functionDeclarations' => $declarations]];
+
             if ($input->getToolChoice() !== null) {
                 $body['toolConfig'] = ['functionCallingConfig' => ['mode' => match ($input->getToolChoice()) {
                     ToolChoice::AUTO => 'AUTO', ToolChoice::NONE => 'NONE', ToolChoice::REQUIRED => 'ANY',
@@ -191,38 +222,56 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         $response = $this->transport->post($this->id, $this->endpoint($request->getModel()->getName()), $body, ['x-goog-api-key' => $this->apiKey]);
         $data = $this->transport->decode($response, $this->id);
         $stopped = $this->interruption($data, $response->getHeaderLine('x-request-id') ?: null, partialAllowed: true);
+
         if ($stopped !== null) {
             throw $stopped;
         }
+
         try {
             $raw = json_decode((string) $response->getBody(), flags: JSON_THROW_ON_ERROR);
+
             if (!is_array($raw->candidates ?? null) || count($raw->candidates) !== 1) {
                 throw new InvalidArgumentException('Expected one native candidate.');
             }
             $candidate = $raw->candidates[0];
+
             if (($candidate->finishReason ?? null) === 'CONTINUATION') {
                 throw new InvalidArgumentException('Automatic continuation-token resumption is not supported.');
             }
             $native = $candidate->content ?? null;
+
             if (!$native instanceof stdClass || ($native->role ?? null) !== 'model' || !is_array($native->parts ?? null) || $native->parts === []) {
                 throw new InvalidArgumentException('Missing native model content.');
             }
             $visible = [];
             $invocations = [];
             $invocationIds = [];
+
             foreach ($native->parts as $index => $part) {
-                if (!$part instanceof stdClass) { throw new InvalidArgumentException('Invalid native part.'); }
+                if (!$part instanceof stdClass) {
+                    throw new InvalidArgumentException('Invalid native part.');
+                }
+
                 if (isset($part->text)) {
-                    if (!is_string($part->text)) { throw new InvalidArgumentException('Invalid text part.'); }
-                    if (!($part->thought ?? false)) { $visible[] = new TextContent($part->text); }
+                    if (!is_string($part->text)) {
+                        throw new InvalidArgumentException('Invalid text part.');
+                    }
+
+                    if (!($part->thought ?? false)) {
+                        $visible[] = new TextContent($part->text);
+                    }
                 } elseif (isset($part->inlineData)) {
                     $image = new ImageAsset($part->inlineData->mimeType, $part->inlineData->data);
-                    if (!($part->thought ?? false)) { $visible[] = new ImageContent($image); }
+
+                    if (!($part->thought ?? false)) {
+                        $visible[] = new ImageContent($image);
+                    }
                 } elseif (isset($part->fileData)) {
                     $visible[] = new ImageContent(new ImageAsset($part->fileData->mimeType, url: $part->fileData->fileUri));
                 } elseif (isset($part->functionCall)) {
                     $call = $part->functionCall;
                     $id = $call->id ?? bin2hex(random_bytes(16));
+
                     if (!is_string($id) || isset($invocationIds[$id])) {
                         throw new InvalidArgumentException('Invalid or duplicate native invocation ID.');
                     }
@@ -234,20 +283,40 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                     throw new InvalidArgumentException('Unsupported native output part.');
                 }
             }
+
             if ($visible === [] && $invocations === []) {
                 throw new InvalidArgumentException('Missing visible output.');
             }
             $reason = self::finishReason($candidate->finishReason ?? null);
+
             if ($reason === FinishReason::STOP && $invocations !== []) {
                 $reason = FinishReason::TOOL_CALLS;
             }
-            return new ChatResult(new ProviderAssistantMessage(new ArrayContent(...$visible), $invocations, self::PROTOCOL, $this->id,
-                $request->getModel()->getName(), (array) $native), $this->usage($data), $reason, $this->id,
-                $data['modelVersion'] ?? $request->getModel()->getName(), $response->getHeaderLine('x-request-id') ?: ($data['responseId'] ?? null),
-                self::appliedServiceTier($data['usageMetadata']['serviceTier'] ?? ($response->getHeaderLine('x-gemini-service-tier') ?: null)));
+
+            return new ChatResult(
+                new ProviderAssistantMessage(
+                    new ArrayContent(...$visible),
+                    $invocations,
+                    self::PROTOCOL,
+                    $this->id,
+                    $request->getModel()->getName(),
+                    (array) $native
+                ),
+                $this->usage($data),
+                $reason,
+                $this->id,
+                $data['modelVersion'] ?? $request->getModel()->getName(),
+                $response->getHeaderLine('x-request-id') ?: ($data['responseId'] ?? null),
+                self::appliedServiceTier($data['usageMetadata']['serviceTier'] ?? ($response->getHeaderLine('x-gemini-service-tier') ?: null))
+            );
         } catch (Throwable $failure) {
-            throw new ProviderException('Invalid native Gemini response.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, providerId: $this->id,
-                requestId: $response->getHeaderLine('x-request-id') ?: null);
+            throw new ProviderException(
+                'Invalid native Gemini response.',
+                previous: $failure,
+                kind: FailureKind::INVALID_RESPONSE,
+                providerId: $this->id,
+                requestId: $response->getHeaderLine('x-request-id') ?: null
+            );
         }
     }
 
@@ -255,31 +324,38 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
     public function generate(ProviderImageRequest $request): ImageResult
     {
         $input = $request->request;
+
         if ($request->model->supports(Capability::IMAGE_OUTPUT) === false) {
             throw new InvalidArgumentException('Model does not support image output.');
         }
+
         if ($input->getCount() !== 1) {
             throw new InvalidArgumentException('Native Gemini image generation returns one image per request.');
         }
         $imageConfig = [];
+
         foreach ($input->getOptions() as $key => $value) {
             if ($key !== 'imageSize' || !is_string($value) || $value === '') {
                 throw new InvalidArgumentException(sprintf('Unsupported native image option "%s".', $key));
             }
             $imageConfig[$key] = $value;
         }
+
         if ($input->getAspectRatio() !== null) {
             $imageConfig['aspectRatio'] = $input->getAspectRatio();
         }
         $config = [...$this->generationConfig, 'responseModalities' => ['IMAGE']];
+
         if ($imageConfig !== []) {
             $config['imageConfig'] = $imageConfig;
         }
         $this->validateConfig($config, $request->model);
         $parts = [['text' => $input->getPrompt()]];
+
         if ($input->getImages() !== [] && $request->model->supports(Capability::VISION) === false) {
             throw new InvalidArgumentException('Model does not support image input.');
         }
+
         foreach ($input->getImages() as $image) {
             if (!in_array($image->mimeType, ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif'], true)) {
                 throw new InvalidArgumentException('Unsupported native image input MIME type.');
@@ -292,29 +368,43 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         $requestId = $response->getHeaderLine('x-request-id') ?: null;
         // An interrupted generation (safety, token limit...) may hold a partial image or none: never report it as a success.
         $stopped = $this->interruption($data, $requestId, partialAllowed: false);
+
         if ($stopped !== null) {
             throw $stopped;
         }
         $candidates = $data['candidates'] ?? null;
+
         try {
             if (!is_array($candidates) || count($candidates) !== 1 || !is_array($candidates[0]['content']['parts'] ?? null)) {
                 throw new InvalidArgumentException('Expected one native candidate.');
             }
             $images = [];
+
             foreach ($candidates[0]['content']['parts'] as $part) {
                 if (is_array($part) && isset($part['inlineData']) && !($part['thought'] ?? false)) {
                     $images[] = new ImageAsset($part['inlineData']['mimeType'] ?? null, $part['inlineData']['data'] ?? null);
                 }
             }
+
             if ($images === []) {
                 throw new InvalidArgumentException('The native response contains no image.');
             }
 
-            return new ImageResult($images, $this->usage($data), $this->id, $data['modelVersion'] ?? $request->model->getName(),
-                $requestId ?? ($data['responseId'] ?? null));
+            return new ImageResult(
+                $images,
+                $this->usage($data),
+                $this->id,
+                $data['modelVersion'] ?? $request->model->getName(),
+                $requestId ?? ($data['responseId'] ?? null)
+            );
         } catch (Throwable $failure) {
-            throw new ProviderException('Invalid native Gemini image response.', previous: $failure, kind: FailureKind::INVALID_RESPONSE,
-                requestId: $requestId, providerId: $this->id);
+            throw new ProviderException(
+                'Invalid native Gemini image response.',
+                previous: $failure,
+                kind: FailureKind::INVALID_RESPONSE,
+                requestId: $requestId,
+                providerId: $this->id
+            );
         }
     }
 
@@ -392,13 +482,21 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
     {
         $candidates = $data['candidates'] ?? [];
         $blocked = $data['promptFeedback']['blockReason'] ?? null;
+
         if ($candidates === [] && is_string($blocked)) {
-            return new ProviderException(sprintf('Gemini blocked the prompt (%s).', $blocked), kind: FailureKind::CONTENT_REFUSED,
-                requestId: $requestId, providerId: $this->id, reportedUsage: $this->reportedUsage($data),
-                finishReason: self::finishReason($blocked) ?? FinishReason::CONTENT_FILTER, providerReason: $blocked);
+            return new ProviderException(
+                sprintf('Gemini blocked the prompt (%s).', $blocked),
+                kind: FailureKind::CONTENT_REFUSED,
+                requestId: $requestId,
+                providerId: $this->id,
+                reportedUsage: $this->reportedUsage($data),
+                finishReason: self::finishReason($blocked) ?? FinishReason::CONTENT_FILTER,
+                providerReason: $blocked
+            );
         }
         $candidate = is_array($candidates) && count($candidates) === 1 ? $candidates[0] : null;
         $native = is_array($candidate) ? ($candidate['finishReason'] ?? null) : null;
+
         if (!is_string($native) || in_array($native, ['STOP', 'CONTINUATION'], true)
             || ($partialAllowed && is_array($candidate['content']['parts'] ?? null) && $candidate['content']['parts'] !== [])) {
             return null;
@@ -406,9 +504,15 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         $reason = self::finishReason($native);
         $refused = in_array($reason, [FinishReason::CONTENT_FILTER, FinishReason::RECITATION], true);
 
-        return new ProviderException(sprintf('Gemini stopped the generation (%s).', $native),
-            kind: $refused ? FailureKind::CONTENT_REFUSED : FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->id,
-            reportedUsage: $this->reportedUsage($data), finishReason: $reason, providerReason: $native);
+        return new ProviderException(
+            sprintf('Gemini stopped the generation (%s).', $native),
+            kind: $refused ? FailureKind::CONTENT_REFUSED : FailureKind::INVALID_RESPONSE,
+            requestId: $requestId,
+            providerId: $this->id,
+            reportedUsage: $this->reportedUsage($data),
+            finishReason: $reason,
+            providerReason: $native
+        );
     }
 
     private function endpoint(string $model): string
@@ -424,12 +528,15 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
     private function usage(array $data): TokenUsage
     {
         $usage = $data['usageMetadata'] ?? [];
+
         if (!is_array($usage)) {
             throw new InvalidArgumentException('Invalid usage metadata.');
         }
         $tokens = [];
+
         foreach (['promptTokenCount', 'candidatesTokenCount', 'totalTokenCount', 'cachedContentTokenCount', 'thoughtsTokenCount'] as $key) {
             $value = $usage[$key] ?? null;
+
             if ($value !== null && (!is_int($value) || $value < 0)) {
                 throw new InvalidArgumentException('Invalid native usage.');
             }
@@ -437,9 +544,11 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         }
 
         $completion = $tokens['candidatesTokenCount'];
+
         // Thinking is separate from candidates in Gemini, unlike OpenAI's inclusive completion count.
         if (array_key_exists('thoughtsTokenCount', $usage)) {
             $thoughts = $tokens['thoughtsTokenCount'];
+
             if ($completion === null || $thoughts === null) {
                 $completion = null;
             } else {
@@ -462,22 +571,38 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
     private function parts(ContentInterface $content): array
     {
         $wire = (new PayloadBuilder())->build($content);
-        if (is_string($wire)) { return [['text' => $wire]]; }
-        if ($wire === null) { return []; }
-        if (!is_array($wire)) { throw new InvalidArgumentException('Unsupported native input content.'); }
+
+        if (is_string($wire)) {
+            return [['text' => $wire]];
+        }
+
+        if ($wire === null) {
+            return [];
+        }
+
+        if (!is_array($wire)) {
+            throw new InvalidArgumentException('Unsupported native input content.');
+        }
         $parts = [];
+
         foreach (isset($wire['type']) ? [$wire] : $wire as $part) {
-            if (($part['type'] ?? null) === 'text') { $parts[] = ['text' => $part['text']]; continue; }
+            if (($part['type'] ?? null) === 'text') {
+                $parts[] = ['text' => $part['text']];
+                continue;
+            }
+
             if (($part['type'] ?? null) === 'input_audio') {
                 $parts[] = ['inlineData' => ['mimeType' => 'audio/' . $part['input_audio']['format'], 'data' => $part['input_audio']['data']]];
                 continue;
             }
             $url = $part['image_url']['url'] ?? $part['document_url']['url'] ?? null;
+
             if (!is_string($url) || !preg_match('~^data:([^;,]+);base64,(.+)$~s', $url, $matches) || base64_decode($matches[2], true) === false) {
                 throw new InvalidArgumentException('Native media input requires an inline base64 data URI; remote URLs are not downloaded.');
             }
             $parts[] = ['inlineData' => ['mimeType' => $matches[1], 'data' => $matches[2]]];
         }
+
         return $parts;
     }
 }

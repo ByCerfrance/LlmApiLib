@@ -32,14 +32,21 @@ readonly class StreamingGuardChat implements StreamingChatInterface
         return new ChatStream(function (StreamControl $control) use ($request): iterable {
             $stream = $this->chat->stream($request);
             $closer = $control->onClose($stream->close(...));
+
             try {
                 foreach ($stream as $event) {
                     if ($event->response !== null) {
-                        try { ($this->guard)($event->response); }
-                        catch (RuntimeException $failure) { throw new GuardException('Streamed response rejected by guard.', $event->response, $failure); }
+                        try {
+                            ($this->guard)($event->response);
+                        } catch (RuntimeException $failure) {
+                            throw new GuardException('Streamed response rejected by guard.', $event->response, $failure);
+                        }
                     }
                     yield $event;
-                    if ($control->isClosed()) { return; }
+
+                    if ($control->isClosed()) {
+                        return;
+                    }
                 }
             } finally {
                 $stream->close();

@@ -27,6 +27,7 @@ readonly class UsageComposite
     public function getRecords(): array
     {
         $records = [];
+
         foreach ($this->entries as $entry) {
             foreach ($entry instanceof UsageRecord ? [$entry] : $entry->getRecords() as $record) {
                 if (isset($records[$record->id]) && $records[$record->id] != $record) {
@@ -47,6 +48,7 @@ readonly class UsageComposite
     public function snapshot(): UsageSnapshot
     {
         $accumulator = new UsageAccumulator();
+
         foreach ($this->getRecords() as $record) {
             $accumulator->add($record);
         }

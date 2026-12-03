@@ -34,6 +34,7 @@ readonly class PayloadBuilder
             foreach ($this->builders as $builder) {
                 if ($builder->supports($value, $context)) {
                     $value = $builder->build($value, $context);
+
                     if (!($value instanceof JsonSerializable)) {
                         break;
                     }
@@ -57,7 +58,7 @@ readonly class PayloadBuilder
 
             if (is_array($value)) {
                 return array_map(
-                    fn(mixed $item) => $this->build($item, $context),
+                    fn (mixed $item) => $this->build($item, $context),
                     $value,
                 );
             }

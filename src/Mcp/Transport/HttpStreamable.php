@@ -76,6 +76,7 @@ class HttpStreamable implements TransportInterface
         $this->captureSessionId($response);
 
         $statusCode = $response->getStatusCode();
+
         if ($statusCode !== 200 && $statusCode !== 202) {
             throw new RuntimeException(
                 sprintf('MCP notification failed (%d %s)', $statusCode, $response->getReasonPhrase())
@@ -94,6 +95,7 @@ class HttpStreamable implements TransportInterface
     {
         if (null === $this->sessionId) {
             $this->negotiatedVersion = null;
+
             return;
         }
 
@@ -107,6 +109,7 @@ class HttpStreamable implements TransportInterface
 
             // 405 = server does not support client-initiated shutdown, that's OK
             $statusCode = $response->getStatusCode();
+
             if (!in_array($statusCode, [200, 202, 204, 404, 405], true)) {
                 throw new RuntimeException(
                     sprintf('MCP shutdown failed (%d %s)', $statusCode, $response->getReasonPhrase())
@@ -139,12 +142,14 @@ class HttpStreamable implements TransportInterface
         $response = $this->client->sendRequest($request);
 
         $statusCode = $response->getStatusCode();
+
         if ($statusCode >= 400) {
             if ($statusCode === 404 && null !== $this->sessionId) {
                 if ($this->streamingTransport !== null) {
                     $this->sessionId = null;
                     $this->negotiatedVersion = null;
                 }
+
                 throw new RuntimeException(
                     'MCP session expired (404). Client should re-initialize with a new session.'
                 );
@@ -170,6 +175,7 @@ class HttpStreamable implements TransportInterface
         if (null !== $this->sessionId) {
             $headers['Mcp-Session-Id'] = $this->sessionId;
         }
+
         if ($this->negotiatedVersion !== null) {
             $headers['MCP-Protocol-Version'] = $this->negotiatedVersion;
         }
@@ -183,6 +189,7 @@ class HttpStreamable implements TransportInterface
     private function captureSessionId(ResponseInterface $response): void
     {
         $header = $response->getHeader('Mcp-Session-Id');
+
         if (!empty($header)) {
             $this->sessionId = $header[0];
         }
@@ -202,42 +209,70 @@ class HttpStreamable implements TransportInterface
     private function requestProgressively(string $body): string
     {
         $rpc = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+
         if (!is_array($rpc) || ($rpc['jsonrpc'] ?? null) !== '2.0' || !isset($rpc['id'])
             || (!is_int($rpc['id']) && !is_string($rpc['id']))) {
             throw new RuntimeException('Expected a JSON-RPC request with an ID.');
         }
-        $response = $this->streamingTransport->open(new Request(method: 'POST', uri: $this->uri, body: $body,
-            headers: [...$this->buildHeaders(), 'Content-Type' => 'application/json', 'Accept' => 'application/json, text/event-stream']));
+        $response = $this->streamingTransport->open(new Request(
+            method: 'POST',
+            uri: $this->uri,
+            body: $body,
+            headers: [...$this->buildHeaders(), 'Content-Type' => 'application/json', 'Accept' => 'application/json, text/event-stream']
+        ));
+
         try {
             $status = $response->getStatusCode();
+
             if ($status === 404 && $this->sessionId !== null) {
                 $this->sessionId = null;
                 $this->negotiatedVersion = null;
+
                 throw new RuntimeException('MCP session expired (404). Explicit shutdown and re-initialization required.');
             }
+
             if ($status < 200 || $status >= 300) {
                 throw new RuntimeException(sprintf('MCP HTTP error (%d).', $status));
             }
             $session = $response->getHeaderLine('Mcp-Session-Id');
-            if ($session !== '') { $this->sessionId = $session; }
+
+            if ($session !== '') {
+                $this->sessionId = $session;
+            }
             $type = strtolower(trim(explode(';', $response->getHeaderLine('Content-Type'), 2)[0]));
+
             if ($type === 'text/event-stream') {
                 foreach ((new SseDecoder())->events($response->chunks()) as $event) {
-                    if ($event->event !== 'message') { continue; }
+                    if ($event->event !== 'message') {
+                        continue;
+                    }
                     $message = json_decode($event->data, true, flags: JSON_THROW_ON_ERROR);
-                    if ($this->correlate($message, $rpc)) { return $event->data; }
+
+                    if ($this->correlate($message, $rpc)) {
+                        return $event->data;
+                    }
                 }
+
                 throw new RuntimeException('MCP SSE interrupted before the correlated response. Request was not replayed.');
             }
-            if ($type !== 'application/json') { throw new RuntimeException('Unexpected MCP response content type.'); }
+
+            if ($type !== 'application/json') {
+                throw new RuntimeException('Unexpected MCP response content type.');
+            }
             $json = '';
+
             foreach ($response->chunks() as $chunk) {
                 $json .= $chunk;
-                if (strlen($json) > 16777216) { throw new RuntimeException('MCP JSON response exceeds size limit.'); }
+
+                if (strlen($json) > 16777216) {
+                    throw new RuntimeException('MCP JSON response exceeds size limit.');
+                }
             }
+
             if (!$this->correlate(json_decode($json, true, flags: JSON_THROW_ON_ERROR), $rpc)) {
                 throw new RuntimeException('Expected a correlated JSON-RPC response.');
             }
+
             return $json;
         } finally {
             $response->close();
@@ -249,27 +284,37 @@ class HttpStreamable implements TransportInterface
         if (!is_array($message) || ($message['jsonrpc'] ?? null) !== '2.0') {
             throw new RuntimeException('Invalid MCP JSON-RPC message.');
         }
+
         if (isset($message['method'])) {
             if (!is_string($message['method']) || array_key_exists('result', $message) || array_key_exists('error', $message)) {
                 throw new RuntimeException('Invalid MCP notification envelope.');
             }
+
             if (array_key_exists('id', $message)) {
                 throw new RuntimeException('Server-initiated MCP requests are not supported.');
             }
-            if ($this->notificationHandler !== null) { ($this->notificationHandler)($message); }
+
+            if ($this->notificationHandler !== null) {
+                ($this->notificationHandler)($message);
+            }
+
             return false;
         }
+
         if (($message['id'] ?? null) !== $request['id']
             || array_key_exists('result', $message) === array_key_exists('error', $message)) {
             throw new RuntimeException('MCP response ID or result/error envelope is invalid.');
         }
+
         if (($request['method'] ?? null) === 'initialize' && isset($message['result'])) {
             $version = $message['result']['protocolVersion'] ?? null;
+
             if (!in_array($version, ['2025-03-26', '2025-06-18'], true)) {
                 throw new RuntimeException('Unsupported negotiated MCP protocol version.');
             }
             $this->negotiatedVersion = $version;
         }
+
         return true;
     }
 }

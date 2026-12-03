@@ -39,11 +39,11 @@ readonly class FilteredToolCollection implements ToolCollectionInterface
         array $operations,
     ) {
         $this->includes = array_values(
-            array_filter($operations, fn(string $op): bool => !str_starts_with($op, '!'))
+            array_filter($operations, fn (string $op): bool => !str_starts_with($op, '!'))
         );
         $this->excludes = array_map(
-            fn(string $op): string => ltrim($op, '!'),
-            array_values(array_filter($operations, fn(string $op): bool => str_starts_with($op, '!')))
+            fn (string $op): string => ltrim($op, '!'),
+            array_values(array_filter($operations, fn (string $op): bool => str_starts_with($op, '!')))
         );
     }
 
@@ -88,7 +88,7 @@ readonly class FilteredToolCollection implements ToolCollectionInterface
     {
         return new CallbackFilterIterator(
             $this->inner->getIterator(),
-            fn(ToolInterface $tool): bool => $this->isAllowed($tool->getName()),
+            fn (ToolInterface $tool): bool => $this->isAllowed($tool->getName()),
         );
     }
 

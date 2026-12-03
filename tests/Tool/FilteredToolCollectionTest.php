@@ -27,9 +27,9 @@ class FilteredToolCollectionTest extends TestCase
     private function createCollection(): ToolCollection
     {
         return new ToolCollection(
-            new Tool('tool_a', 'Tool A', ['type' => 'object'], fn() => 'a'),
-            new Tool('tool_b', 'Tool B', ['type' => 'object'], fn() => 'b'),
-            new Tool('tool_c', 'Tool C', ['type' => 'object'], fn() => 'c'),
+            new Tool('tool_a', 'Tool A', ['type' => 'object'], fn () => 'a'),
+            new Tool('tool_b', 'Tool B', ['type' => 'object'], fn () => 'b'),
+            new Tool('tool_c', 'Tool C', ['type' => 'object'], fn () => 'c'),
         );
     }
 
@@ -150,7 +150,7 @@ class FilteredToolCollectionTest extends TestCase
         $filtered = new FilteredToolCollection($this->createCollection(), ['!tool_b']);
 
         $names = array_map(
-            fn($tool) => $tool->getName(),
+            fn ($tool) => $tool->getName(),
             iterator_to_array($filtered->getIterator(), false),
         );
 

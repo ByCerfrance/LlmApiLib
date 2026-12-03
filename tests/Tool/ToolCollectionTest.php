@@ -36,7 +36,7 @@ class ToolCollectionTest extends TestCase
             name: $name,
             description: "Tool $name",
             parameters: ['type' => 'object'],
-            callback: fn(array $args) => "Result from $name",
+            callback: fn (array $args) => "Result from $name",
         );
     }
 
@@ -83,7 +83,7 @@ class ToolCollectionTest extends TestCase
             name: 'calculator',
             description: 'Calculate',
             parameters: ['type' => 'object'],
-            callback: fn(array $args) => $args['a'] * $args['b'],
+            callback: fn (array $args) => $args['a'] * $args['b'],
         );
 
         $collection = new ToolCollection($tool);
@@ -113,7 +113,7 @@ class ToolCollectionTest extends TestCase
         yield 'empty object' => [new stdClass(), '{}'];
         yield 'text content' => [new TextContent('hello'), 'hello'];
         yield 'JSON content' => [new JsonContent(['count' => 2]), '{"count":2}'];
-        yield 'JSON contract' => [new class implements JsonSerializable {
+        yield 'JSON contract' => [new class () implements JsonSerializable {
             private string $secret = 'must not be disclosed';
 
             #[Override]
@@ -127,7 +127,7 @@ class ToolCollectionTest extends TestCase
     #[DataProvider('callbackResults')]
     public function testCallbackResultIsSentAsText(mixed $value, string $expected): void
     {
-        $tool = new Tool('work', 'Work', [], static fn(): mixed => $value);
+        $tool = new Tool('work', 'Work', [], static fn (): mixed => $value);
         $result = (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
 
         $this->assertSame($expected, $result->jsonSerialize()['content']);
@@ -135,7 +135,7 @@ class ToolCollectionTest extends TestCase
 
     public function testStringableObjectWithoutJsonContractIsRejected(): void
     {
-        $tool = new Tool('work', 'Work', [], static fn(): RuntimeException => new RuntimeException('private details'));
+        $tool = new Tool('work', 'Work', [], static fn (): RuntimeException => new RuntimeException('private details'));
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Unsupported tool result type: RuntimeException');
         (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
@@ -143,7 +143,7 @@ class ToolCollectionTest extends TestCase
 
     public function testMediaContentIsRejected(): void
     {
-        $tool = new Tool('work', 'Work', [], static fn(): ImageUrlContent => new ImageUrlContent('data:image/png;base64,AAAA'));
+        $tool = new Tool('work', 'Work', [], static fn (): ImageUrlContent => new ImageUrlContent('data:image/png;base64,AAAA'));
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Tool result content must be text');
         (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
@@ -152,7 +152,7 @@ class ToolCollectionTest extends TestCase
     public function testCallbackCanReturnCompletedResult(): void
     {
         $result = new ToolResult('id', 'complete');
-        $tool = new Tool('work', 'Work', [], static fn(): ToolResult => $result);
+        $tool = new Tool('work', 'Work', [], static fn (): ToolResult => $result);
         $this->assertSame($result, (new ToolCollection($tool))->execute(new ToolCall('id', 'work', [])));
     }
 
@@ -164,6 +164,7 @@ class ToolCollectionTest extends TestCase
         $collection = new ToolCollection($tool1, $tool2);
 
         $names = [];
+
         foreach ($collection as $tool) {
             $names[] = $tool->getName();
         }
@@ -189,13 +190,13 @@ class ToolCollectionTest extends TestCase
             name: 'same_name',
             description: 'First',
             parameters: [],
-            callback: fn() => 'first',
+            callback: fn () => 'first',
         );
         $tool2 = new Tool(
             name: 'same_name',
             description: 'Second',
             parameters: [],
-            callback: fn() => 'second',
+            callback: fn () => 'second',
         );
 
         $collection = new ToolCollection($tool1, $tool2);

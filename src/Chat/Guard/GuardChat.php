@@ -22,6 +22,7 @@ readonly class GuardChat implements ChatInterface
     public function chat(ChatRequestInterface|string $request): ChatResponseInterface
     {
         $response = $this->chat->chat($request);
+
         try {
             ($this->guard)($response);
         } catch (RuntimeException $failure) {

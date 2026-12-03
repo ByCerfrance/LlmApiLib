@@ -22,7 +22,9 @@ readonly class RetryImageGenerator implements ImageGeneratorInterface
     #[Override]
     public function generate(ImageRequestInterface|string $request): ImageResponseInterface
     {
-        return $this->runner->run(fn(): ImageResponseInterface => $this->generator->generate($request),
-            fn(Throwable $failure, int $attempt): ?int => $failure instanceof ProviderException ? $this->policy->delay($attempt, $failure) : null);
+        return $this->runner->run(
+            fn (): ImageResponseInterface => $this->generator->generate($request),
+            fn (Throwable $failure, int $attempt): ?int => $failure instanceof ProviderException ? $this->policy->delay($attempt, $failure) : null
+        );
     }
 }

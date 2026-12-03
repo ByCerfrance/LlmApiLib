@@ -34,13 +34,16 @@ class UsageCollector
             'chat', 'provider' => [$boundary, 'image'],
             default => [$boundary],
         };
+
         foreach ($this->boundaries as $existing) {
             if (!in_array($existing, $compatible, true)) {
                 throw new InvalidArgumentException(sprintf('Cannot mix "%s" and "%s" accounting in one collector.', $existing, $boundary));
             }
         }
+
         if ($this->retainDetails) {
             $known = $this->records[$record->id] ?? null;
+
             if ($known !== null && $known != $record) {
                 throw new InvalidArgumentException('A usage identity cannot describe different consumption.');
             }
@@ -67,6 +70,7 @@ class UsageCollector
             return $this->compact->snapshot();
         }
         $accumulator = new UsageAccumulator();
+
         foreach ($this->records as $record) {
             $accumulator->add($record);
         }

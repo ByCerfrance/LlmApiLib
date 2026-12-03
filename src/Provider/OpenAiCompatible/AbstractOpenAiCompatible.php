@@ -43,7 +43,8 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
 
     /** @param array<string, mixed> $extraBody Additional provider-specific root fields. */
     public function __construct(
-        #[SensitiveParameter] private string $apiKey,
+        #[SensitiveParameter]
+        private string $apiKey,
         ClientInterface $client,
         ?string $id = null,
         private array $extraBody = [],
@@ -56,6 +57,7 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         $this->id = $id ?? substr(strrchr(static::class, '\\'), 1);
         $this->transport = new JsonTransport($client);
         $reserved = ['model', 'messages', 'stream', 'n', 'tools', 'tool_choice', 'functions', 'function_call'];
+
         foreach ($reserved as $field) {
             if (array_key_exists($field, $extraBody)) {
                 throw new InvalidArgumentException(sprintf('Provider extension "%s" is reserved.', $field));
@@ -72,23 +74,28 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
     protected function createHttpRequest(ProviderChatRequestInterface $request, bool $stream = false): Request
     {
         $input = $request->getRequest();
+
         if ($input->getImageConfig() !== null || in_array(OutputModality::IMAGE, $input->getOutputModalities() ?? [], true)) {
             throw new InvalidArgumentException('Use a native image-capable chat provider for image output.');
         }
+
         foreach ($input->getConversation() as $message) {
             if ($message instanceof ProviderAssistantMessage) {
                 throw new InvalidArgumentException('Native continuation cannot be sent to an OpenAI-compatible chat endpoint.');
             }
         }
+
         if (count($input->getConversation()) === 0) {
             throw new InvalidArgumentException('A chat request must contain at least one message.');
         }
         $tools = $input->getTools();
+
         if (($tools === null || count($tools) === 0)
             && (($input->getToolChoice() !== null && $input->getToolChoice() !== ToolChoice::NONE)
                 || $input->getParallelToolCalls() !== null)) {
             throw new InvalidArgumentException('Tool choice and parallel calls require configured tools.');
         }
+
         foreach ($input->requiredCapabilities() as $capability) {
             if ($request->getModel()->supports($capability) === false) {
                 throw new InvalidArgumentException(sprintf('Model "%s" does not support %s.', $request->getModel()->getName(), $capability->value));
@@ -109,7 +116,7 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
             'tools' => $input->getTools() !== null && count($input->getTools()) > 0 ? $input->getTools() : null,
             'tool_choice' => $input->getToolChoice(),
             'parallel_tool_calls' => $input->getParallelToolCalls(),
-        ], static fn(mixed $value): bool => $value !== null);
+        ], static fn (mixed $value): bool => $value !== null);
 
         if ($stream) {
             $body['stream_options'] = ['include_usage' => true];
@@ -125,6 +132,7 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         $maxTokens = $body['max_completion_tokens'] ?? null;
         $temperature = $body['temperature'] ?? null;
         $topP = $body['top_p'] ?? null;
+
         if (($maxTokens !== null && !is_int($maxTokens))
             || ($temperature !== null && !is_int($temperature) && !is_float($temperature))
             || ($topP !== null && !is_int($topP) && !is_float($topP))) {
@@ -132,7 +140,7 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         }
         // Extensions must not bypass validation of normalized generation fields.
         new ChatRequest($input->getConversation(), $maxTokens, $temperature, $topP);
-        $body = array_filter($body, static fn(mixed $value): bool => $value !== null);
+        $body = array_filter($body, static fn (mixed $value): bool => $value !== null);
 
         try {
             $httpRequest = new Request(
@@ -168,8 +176,13 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         } catch (ProviderException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
-            throw new ProviderException($exception->getMessage(), previous: $exception,
-                kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->id);
+            throw new ProviderException(
+                $exception->getMessage(),
+                previous: $exception,
+                kind: FailureKind::INVALID_RESPONSE,
+                requestId: $requestId,
+                providerId: $this->id
+            );
         }
     }
 
@@ -188,42 +201,51 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         }
         $choice = $data['choices'][0];
         $message = $choice['message'] ?? null;
+
         if (!is_array($message) || ($message['role'] ?? null) !== 'assistant'
             || (isset($message['content']) && !is_string($message['content']))
             || !empty($message['function_call'])) {
             throw new RuntimeException('Expected a text or function-calling assistant response.');
         }
         $toolCalls = $message['tool_calls'] ?? [];
+
         if (!is_array($toolCalls) || !array_is_list($toolCalls)) {
             throw new RuntimeException('Invalid tool call list in provider response.');
         }
         $parsedCalls = [];
+
         foreach ($toolCalls as $call) {
             if (!is_array($call)) {
                 throw new RuntimeException('Invalid tool call in provider response.');
             }
             $parsed = ToolCall::fromArray($call);
+
             if (isset($parsedCalls[$parsed->id])) {
                 throw new RuntimeException('Duplicate tool invocation ID in a provider turn.');
             }
             $parsedCalls[$parsed->id] = $parsed;
         }
         $finishReason = $choice['finish_reason'] ?? null;
+
         if ($finishReason !== null && !is_string($finishReason)) {
             throw new RuntimeException('Invalid finish reason in provider response.');
         }
+
         if ($finishReason === 'tool_calls' && $parsedCalls === []) {
             throw new RuntimeException('Tool-call finish reason requires tool invocations.');
         }
         $usage = $data['usage'] ?? [];
+
         if (!is_array($usage)) {
             throw new RuntimeException('Invalid usage in provider response.');
         }
         $details = $usage['prompt_tokens_details'] ?? [];
+
         if (!is_array($details)) {
             throw new RuntimeException('Invalid prompt token details in provider response.');
         }
         $model = $data['model'] ?? null;
+
         if ($model !== null && !is_string($model)) {
             throw new RuntimeException('Invalid model identifier in provider response.');
         }
@@ -236,14 +258,22 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         );
         $reason = $finishReason === null ? null : FinishReason::parse($finishReason);
         $content = $message['content'] ?? null;
+
         if ($parsedCalls === [] && ($content === null || $content === '')) {
             $filtered = in_array($reason, [FinishReason::CONTENT_FILTER, FinishReason::RECITATION], true);
+
             if ($filtered || (is_string($message['refusal'] ?? null) && $message['refusal'] !== '')) {
-                throw new ProviderException('The provider refused the chat completion.',
-                    kind: FailureKind::CONTENT_REFUSED, requestId: $requestId, providerId: $this->id,
+                throw new ProviderException(
+                    'The provider refused the chat completion.',
+                    kind: FailureKind::CONTENT_REFUSED,
+                    requestId: $requestId,
+                    providerId: $this->id,
                     reportedUsage: isset($data['usage']) ? $tokens : null,
-                    finishReason: $filtered ? $reason : FinishReason::CONTENT_FILTER, providerReason: $finishReason);
+                    finishReason: $filtered ? $reason : FinishReason::CONTENT_FILTER,
+                    providerReason: $finishReason
+                );
             }
+
             if ($content === null) {
                 throw new RuntimeException('The provider returned neither text nor tool calls.');
             }
@@ -277,6 +307,7 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
     private function parseTokens(array $usage, string $field): ?int
     {
         $value = $usage[$field] ?? null;
+
         if ($value !== null && (!is_int($value) || $value < 0)) {
             throw new RuntimeException(sprintf('Invalid token count "%s" in provider response.', $field));
         }

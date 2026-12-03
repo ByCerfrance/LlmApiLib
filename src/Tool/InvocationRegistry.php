@@ -16,6 +16,7 @@ class InvocationRegistry implements InvocationRegistryInterface
     public function get(ToolCall $call): ?ToolResult
     {
         $entry = $this->completed[$call->id] ?? null;
+
         if ($entry !== null && $entry['signature'] !== $this->signature($call)) {
             throw new RuntimeException(sprintf('Tool invocation ID "%s" was reused with different arguments or tool name.', $call->id));
         }
@@ -29,6 +30,7 @@ class InvocationRegistry implements InvocationRegistryInterface
         if ($call->id !== $result->getToolCallId()) {
             throw new RuntimeException('Tool result ID does not match its invocation.');
         }
+
         if ($this->get($call) === null) {
             $this->completed[$call->id] = ['signature' => $this->signature($call), 'result' => $result];
         }

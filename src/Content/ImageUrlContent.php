@@ -25,6 +25,7 @@ readonly class ImageUrlContent implements ContentInterface
         }
 
         $tmp = tempnam(sys_get_temp_dir(), 'llm_');
+
         if ($tmp === false) {
             throw new RuntimeException('Unable to create temp file.');
         }
@@ -37,6 +38,7 @@ readonly class ImageUrlContent implements ContentInterface
             if (null !== $maxSize && max($width, $height) > $maxSize) {
                 ['width' => $newWidth, 'height' => $newHeight] = b_img_size($width, $height, $maxSize, $maxSize);
                 $resized = imagecreatetruecolor($newWidth, $newHeight);
+
                 if ($resized === false || !imagecopyresampled($resized, $image, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height)) {
                     throw new RuntimeException('GD could not resize the image.');
                 }
@@ -51,6 +53,7 @@ readonly class ImageUrlContent implements ContentInterface
                 'webp' => imagewebp($image, $tmp, $quality),
                 default => throw new RuntimeException(sprintf('Unsupported image format "%s"', $format)),
             };
+
             if (false === $result) {
                 throw new RuntimeException('Image creation failed');
             }
