@@ -42,7 +42,7 @@ Conversation history is immutable. A response is not a mutable request: `reply()
 | ModelInfo pricing | Model technical metadata + optional Pricing |
 | Labels, quality/cost tiers, scores, selection strategies | Application-owned model selection |
 
-ImageGeneratorInterface is independent of ChatInterface.
+ImageGeneratorInterface is independent of ChatInterface. For a standalone edit, pass reference images to `ImageRequest` and use `OpenAiImages` or `GoogleNative` with a model that supports image input and output. See [Images](docs/images.md).
 
 ## Namespaces
 
@@ -114,7 +114,5 @@ Always close ChatStream in a finally block when a consumer may stop early. A str
 For MCP SSE, inject a StreamingTransportInterface into HttpStreamable. JSON-RPC events are correlated, not concatenated. Notifications and shutdown still use PSR-18; supported protocol negotiation, session expiry and reconnect limits are documented in the examples.
 
 ## Limits
-
-For a standalone edit, pass reference images to `ImageRequest` and use `OpenAiImages` or `GoogleNative` with a model that supports image input and output. See [Images](docs/images.md).
 
 Image streaming, background MCP GET/resumption and automatic native continuation-token resumption are not implemented.
