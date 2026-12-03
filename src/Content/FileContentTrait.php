@@ -29,7 +29,7 @@ trait FileContentTrait
         }
 
         try {
-            $mimeType = mime_content_type($in);
+            $mimeType = mime_content_type($in) ?: $mimeType;
 
             // Attach Base64 encoder as a READ filter (transform happens while reading)
             $filter = stream_filter_append(
