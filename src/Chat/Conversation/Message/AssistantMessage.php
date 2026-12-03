@@ -15,7 +15,7 @@ use Override;
  */
 readonly class AssistantMessage extends Message
 {
-    /** @var ToolCall[] */
+    /** @var list<ToolCall> */
     private array $toolCalls;
 
     /**
@@ -28,16 +28,16 @@ readonly class AssistantMessage extends Message
     ) {
         parent::__construct($content, RoleEnum::ASSISTANT);
 
-        $this->toolCalls = array_filter(
+        $this->toolCalls = array_values(array_filter(
             $toolCalls,
             fn ($v) => $v instanceof ToolCall,
-        );
+        ));
     }
 
     /**
      * Get tool calls.
      *
-     * @return ToolCall[]
+     * @return list<ToolCall>
      */
     public function getToolCalls(): array
     {

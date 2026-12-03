@@ -65,13 +65,17 @@ class AssistantMessageTest extends TestCase
 
     public function testToolCallsFiltersInvalidItems(): void
     {
-        $validToolCall = new ToolCall('call_1', 'tool', []);
+        $first = new ToolCall('call_1', 'tool', []);
+        $second = new ToolCall('call_2', 'other', []);
         $message = new AssistantMessage(
             content: null,
-            toolCalls: [$validToolCall, 'invalid', 123, null],
+            toolCalls: [3 => $first, 'invalid', 'key' => $second, 123, null],
         );
 
-        $this->assertCount(1, $message->getToolCalls());
+        $this->assertSame([$first, $second], $message->getToolCalls());
+        $wire = json_decode(json_encode($message, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR);
+        $this->assertIsArray($wire->tool_calls);
+        $this->assertSame(['call_1', 'call_2'], array_column($wire->tool_calls, 'id'));
     }
 
     public function testJsonSerializeWithoutToolCalls(): void
