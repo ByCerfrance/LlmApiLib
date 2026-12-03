@@ -32,6 +32,16 @@ readonly class ToolResult implements MessageInterface
             default => $content,
         };
 
+        // A tool message is text: media would only reach the model as its encoded bytes.
+        foreach ($this->content->requiredCapabilities() as $capability) {
+            if ($capability !== Capability::TEXT) {
+                throw new InvalidArgumentException(sprintf(
+                    'Tool result content must be text; content requiring "%s" is not supported. Return a path, URL or identifier instead.',
+                    $capability->value,
+                ));
+            }
+        }
+
         // Resolve once during execution, while serialization failures still fall under the tool error policy.
         try {
             $value = $this->content->jsonSerialize();

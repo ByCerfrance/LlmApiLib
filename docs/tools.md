@@ -63,13 +63,15 @@ The provider receives the tool result as text:
 | Integer, float, boolean or `null` | A JSON literal, e.g. `42`, `1.5`, `false` or `null` |
 | Array or `JsonSerializable` object | Its JSON representation, e.g. `{"total":42}`; objects control the result through `jsonSerialize()` |
 | `stdClass` | A JSON object containing its public properties; `new stdClass()` gives `{}` |
-| `ContentInterface` | Its serialized content: strings pass through, absent content (`NullContent`) is empty text, and structured content such as `ArrayContent` is sent as JSON text |
+| Text `ContentInterface` | Its serialized content: strings pass through, absent content (`NullContent`) is empty text, and an `ArrayContent` of text parts is sent as JSON text |
 | `ToolResult` | The supplied result, including its tool call ID |
 
-Structured media content is sent as its JSON description rather than a native attachment.
+Media content (`ImageUrlContent`, `DocumentUrlContent`, `InputAudioContent`, alone or inside an `ArrayContent`) is
+rejected: a tool message is text, so the model would receive the encoded bytes instead of the media. Return a
+path, URL or identifier with a short description instead.
 Other objects and resources are unsupported callback return values. To expose a `Stringable`
 value as text, return `new TextContent($value)` or explicitly return a string.
-Invalid UTF-8 text and values that cannot be JSON-encoded (such as `INF`) follow the tool error policy.
+Unsupported values, invalid UTF-8 text and values that cannot be JSON-encoded (such as `INF`) follow the tool error policy.
 
 ## Errors
 

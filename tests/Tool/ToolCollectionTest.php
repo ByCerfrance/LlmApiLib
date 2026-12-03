@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Tests\Tool;
 
+use ByCerfrance\LlmApiLib\Content\ImageUrlContent;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Tool\Tool;
@@ -26,6 +27,7 @@ use stdClass;
 #[UsesClass(ToolResult::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(JsonContent::class)]
+#[UsesClass(ImageUrlContent::class)]
 class ToolCollectionTest extends TestCase
 {
     private function createTool(string $name): Tool
@@ -136,6 +138,14 @@ class ToolCollectionTest extends TestCase
         $tool = new Tool('work', 'Work', [], static fn(): RuntimeException => new RuntimeException('private details'));
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('Unsupported tool result type: RuntimeException');
+        (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
+    }
+
+    public function testMediaContentIsRejected(): void
+    {
+        $tool = new Tool('work', 'Work', [], static fn(): ImageUrlContent => new ImageUrlContent('data:image/png;base64,AAAA'));
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Tool result content must be text');
         (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
     }
 
