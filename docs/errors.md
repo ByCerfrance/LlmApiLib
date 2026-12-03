@@ -33,12 +33,12 @@ Provider error bodies are never kept, because they may repeat the submitted cont
 | --- | --- | --- |
 | `TRANSPORT` | Network failure or interrupted stream | Yes |
 | `RATE_LIMIT` | HTTP 429 | Yes |
-| `UNAVAILABLE` | Timeout or server error (408, 500, 502, 503, 504) | Yes |
+| `UNAVAILABLE` | HTTP 408 or a 5xx server error, including gateway errors such as 520 and 529, except the statuses listed under `UNKNOWN` | Yes |
 | `AUTHENTICATION` | HTTP 401 or 403 | No |
 | `INVALID_REQUEST` | Other 4xx: the provider rejected the request | No |
 | `CONTENT_REFUSED` | The provider refused the prompt or the generated content | No |
 | `INVALID_RESPONSE` | The answer cannot be used: malformed, empty, or interrupted | No |
-| `UNKNOWN` | Anything else | No |
+| `UNKNOWN` | HTTP 501 or 505 (unsupported functionality or HTTP version), 506 or 508 (server configuration or loop), 510 or 511 (extension or network authentication required), or any unclassified failure | No |
 
 Retries and failover only act on transient failures: a refused prompt is neither retried nor sent to the next route.
 
