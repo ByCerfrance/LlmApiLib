@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ToolCall parsing rejects malformed/non-object argument JSON and retains its original representation. Assistant messages retain text alongside tool invocations.
 - `Provider\OpenAi\OpenAi` now implements `ChatProviderInterface` instead of `LlmInterface`. Configure it with credentials and an HTTP client, then compose it with `Chat\Chat` and `Model\Model` to execute conversations. New types use their final domain namespaces directly.
 - OVH, Mistral, Google, and Generic now use the same separated provider/executor API. Generic retains its full custom endpoint configuration.
+- `ImageUrlContent::fromGdImage()` treats `maxSize` as an upper bound: an image already within it is no longer enlarged.
 - Explicit incompatible Mistral reasoning options and competing Google reasoning configurations now fail validation instead of silently changing behavior. An unsupported service tier (Mistral, or a Model constraint) is a processing preference: it is omitted with a warning under every parameter policy rather than failing the request. Unknown Google model sampling support does not trigger blanket parameter stripping.
 - `BuildContext` accepts only the new provider/model contracts. GuardException carries a ChatResponseInterface.
 - `psr/log` (`^2.0 || ^3.0`) is now a declared runtime dependency for the optional PSR-3 logger parameters.
