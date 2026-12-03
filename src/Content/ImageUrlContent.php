@@ -30,11 +30,16 @@ readonly class ImageUrlContent implements ContentInterface
         }
 
         try {
-            $original = $image;
-
             // Reduce resolution to prevent http body overload
             if (null !== $maxSize) {
-                $image = b_img_resize($image, $maxSize, $maxSize);
+                $width = imagesx($image);
+                $height = imagesy($image);
+                ['width' => $newWidth, 'height' => $newHeight] = b_img_size($width, $height, $maxSize, $maxSize);
+                $resized = imagecreatetruecolor($newWidth, $newHeight);
+                if ($resized === false || !imagecopyresampled($resized, $image, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height)) {
+                    throw new RuntimeException('GD could not resize the image.');
+                }
+                $image = $resized;
             }
 
             // Write JPEG binary to disk (filename string → PHP won't close any stream we need)
@@ -51,11 +56,6 @@ readonly class ImageUrlContent implements ContentInterface
 
             return self::fileToBase64($tmp);
         } finally {
-            // Destroy the resized GdImage if a resize occurred (caller still owns the original)
-            if ($image !== $original) {
-                imagedestroy($image);
-            }
-
             // Always cleanup the binary temp file
             if (is_file($tmp)) {
                 @unlink($tmp);
