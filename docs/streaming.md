@@ -40,6 +40,18 @@ try {
 
 Text appears in fragments. The final `completed` event carries the assembled ChatResponse. Without tools, its history contains the question and the answer: two messages.
 
+Every OpenAI-compatible provider has a streaming class with the same constructor shape, the streaming transport coming after the HTTP client:
+
+| Provider | Streaming class |
+| --- | --- |
+| OpenAI | `Provider\OpenAi\StreamingOpenAi` |
+| Mistral | `Provider\Mistral\StreamingMistral` |
+| OVH | `Provider\Ovh\StreamingOvh` |
+| Google (compatibility endpoint) | `Provider\Google\StreamingGoogle` |
+| Custom endpoint | `Provider\OpenAiCompatible\StreamingGeneric`, when the endpoint streams chat completions as server-sent events |
+
+`GoogleNative` does not stream. With Mistral reasoning, only the answer is emitted as `text.delta`: nothing is displayed while the model reasons.
+
 The ordinary PSR-18 client remains available for synchronous calls. Streaming uses a separate cURL-multi transport because PSR-18 does not guarantee progressive delivery. Terminal, web server or reverse-proxy output buffering may separately affect what a human sees.
 
 ## Understand the events

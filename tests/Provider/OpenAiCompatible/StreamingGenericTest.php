@@ -1,0 +1,81 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ByCerfrance\LlmApiLib\Tests\Provider\OpenAiCompatible;
+
+use ByCerfrance\LlmApiLib\Chat\ChatRequest;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
+use ByCerfrance\LlmApiLib\Chat\FinishReason;
+use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
+use ByCerfrance\LlmApiLib\Content\TextContent;
+use ByCerfrance\LlmApiLib\Model\Model;
+use ByCerfrance\LlmApiLib\Payload\BuildContext;
+use ByCerfrance\LlmApiLib\Payload\ChatPayload;
+use ByCerfrance\LlmApiLib\Payload\ModelChatBuilder;
+use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
+use ByCerfrance\LlmApiLib\Provider\ChatResult;
+use ByCerfrance\LlmApiLib\Provider\JsonTransport;
+use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
+use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\Generic;
+use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\StreamingGeneric;
+use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
+use ByCerfrance\LlmApiLib\Provider\ProviderException;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
+use ByCerfrance\LlmApiLib\Tool\ToolCall;
+use ByCerfrance\LlmApiLib\Transport\SseDecoder;
+use ByCerfrance\LlmApiLib\Transport\SseEvent;
+use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
+use ByCerfrance\LlmApiLib\Usage\TokenUsage;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Http\Client\ClientInterface;
+
+#[CoversClass(StreamingGeneric::class)]
+#[UsesClass(ChatRequest::class)]
+#[UsesClass(Conversation::class)]
+#[UsesClass(AssistantMessage::class)]
+#[UsesClass(Message::class)]
+#[UsesClass(RoleEnum::class)]
+#[UsesClass(UserMessage::class)]
+#[UsesClass(FinishReason::class)]
+#[UsesClass(StreamControl::class)]
+#[UsesClass(TextContent::class)]
+#[UsesClass(Model::class)]
+#[UsesClass(BuildContext::class)]
+#[UsesClass(ChatPayload::class)]
+#[UsesClass(ModelChatBuilder::class)]
+#[UsesClass(PayloadBuilder::class)]
+#[UsesClass(ChatResult::class)]
+#[UsesClass(JsonTransport::class)]
+#[UsesClass(ChatContentBuilder::class)]
+#[UsesClass(ProviderChatRequest::class)]
+#[UsesClass(ProviderException::class)]
+#[UsesClass(ProviderStreamEvent::class)]
+#[UsesClass(ToolCall::class)]
+#[UsesClass(SseDecoder::class)]
+#[UsesClass(SseEvent::class)]
+#[UsesClass(TokenUsage::class)]
+#[UsesClass(Generic::class)]
+class StreamingGenericTest extends StreamingOpenAiCompatibleTestCase
+{
+    protected function createProvider(ClientInterface $client, StreamingTransportInterface $transport): StreamingChatProviderInterface
+    {
+        return new StreamingGeneric('https://example.test/v1/chat/completions', 'key', $client, $transport);
+    }
+
+    protected function getEndpoint(): string
+    {
+        return 'https://example.test/v1/chat/completions';
+    }
+
+    protected function getExpectedId(): string
+    {
+        return 'StreamingGeneric';
+    }
+}

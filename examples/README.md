@@ -86,7 +86,7 @@ $chat = new \ByCerfrance\LlmApiLib\Chat\Chat(
 
 ## Current scope
 
-Chat handles text/structured JSON responses, tools, resilience, accounting, standalone images, native Gemini conversational images and OpenAI text/tool streaming. Multiple chat choices and generated audio are not supported. Unsupported output parts fail explicitly. A requested JSON format is sent to the API; this is not a local schema-validation guarantee for its response.
+Chat handles text/structured JSON responses, tools, resilience, accounting, standalone images, native Gemini conversational images and text/tool streaming on the OpenAI-compatible providers. Multiple chat choices and generated audio are not supported. Unsupported output parts fail explicitly. A requested JSON format is sent to the API; this is not a local schema-validation guarantee for its response.
 
 Invalid local input uses SPL exceptions. Provider failures reuse ProviderException with FailureKind, HTTP status in getCode(), retry delay, provider/request IDs, finish reason, native error or finish code, and previous causes. Raw provider error bodies are never retained; only short codes are. Underlying transport exceptions may contain sensitive diagnostic context; decorators do not log exception chains.
 
@@ -150,6 +150,7 @@ References: [Gemini GenerateContent API](https://ai.google.dev/api/generate-cont
 
 Run `php examples/streaming.php` offline, or add `--live` with an OpenAI key and optional OPENAI_MODEL.
 
+- StreamingMistral, StreamingOvh, StreamingGoogle and StreamingGeneric share the same implementation (`Provider\OpenAiCompatible\StreamingTrait`) and constructor shape. GoogleNative does not stream.
 - StreamingOpenAi uses a dedicated StreamingTransportInterface for `stream()` and retains a PSR-18 client for ordinary `complete()`. CurlStreamingTransport pumps cURL multi progressively; PSR-18 alone does not imply unbuffered delivery. The local HTTP regression server waits for client acknowledgement of the first fragment before generating the next one.
 - StreamingChat implements StreamingChatInterface in addition to synchronous ChatInterface. `stream()` returns a single-use ChatStream, yielding text.delta, tool.delta, tool.started, tool.completed and one completed event carrying the assembled ChatResponse. The final response retains all tool rounds, history and nullable usage.
 - Always use `try/finally { $stream->close(); }`, especially when breaking out of iteration early. Close cancels the active HTTP response immediately; it prevents further tool execution and provider turns. Already completed tool effects cannot be cancelled. A cancelled stream does not fabricate a completed response.
