@@ -14,8 +14,8 @@ use Override;
 use Psr\Log\LoggerInterface;
 
 /**
- * @internal Lossless Mistral mappings; incompatible explicit options are rejected, except the unsupported service
- *     tier, a processing preference that is omitted.
+ * @internal Mistral mappings; incompatible explicit options are rejected, except the unsupported service tier, a
+ *     processing preference that is omitted, and the reasoning effort, which Mistral only switches on or off.
  */
 readonly class MistralChatBuilder implements BuilderInterface
 {
@@ -70,16 +70,22 @@ readonly class MistralChatBuilder implements BuilderInterface
         }
         $effort = $payload['reasoning_effort'] ?? null;
 
-        if ($effort instanceof ReasoningEffort) {
-            $effort = $effort->value;
-        }
-
-        if ($effort !== null && !in_array($effort, ['high', 'none'], true)) {
-            throw new InvalidArgumentException('Mistral reasoning_effort must be high or none.');
-        }
-
         if ($effort !== null) {
-            $payload['reasoning_effort'] = $effort;
+            $requested = $effort instanceof ReasoningEffort ? $effort : ReasoningEffort::tryFrom(is_string($effort) ? $effort : '');
+
+            if ($requested === null) {
+                throw new InvalidArgumentException('Mistral reasoning_effort must be a known reasoning effort.');
+            }
+            // Mistral reasons or does not: every level that asks for reasoning becomes "high".
+            $sent = $requested === ReasoningEffort::NONE ? ReasoningEffort::NONE : ReasoningEffort::HIGH;
+
+            if ($sent !== $requested) {
+                $this->logger?->warning(
+                    'Reasoning effort adjusted to a level the provider supports.',
+                    ['requested' => $requested->value, 'sent' => $sent->value, 'model' => $context->model?->getName()]
+                );
+            }
+            $payload['reasoning_effort'] = $sent->value;
         }
 
         if (($payload['tool_choice'] ?? null) === ToolChoice::REQUIRED || ($payload['tool_choice'] ?? null) === 'required') {
