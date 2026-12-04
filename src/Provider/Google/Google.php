@@ -6,9 +6,11 @@ namespace ByCerfrance\LlmApiLib\Provider\Google;
 
 use Berlioz\Http\Message\Uri;
 use ByCerfrance\LlmApiLib\Payload\BuilderInterface;
+use ByCerfrance\LlmApiLib\Provider\ChatResultInterface;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use Override;
 use Psr\Http\Message\UriInterface;
+use SensitiveParameter;
 
 /** Google Gemini's OpenAI compatibility endpoint, not the native Gemini API. */
 readonly class Google extends AbstractOpenAiCompatible
@@ -23,6 +25,25 @@ readonly class Google extends AbstractOpenAiCompatible
     #[Override]
     protected function getPayloadBuilders(): iterable
     {
-        return [...parent::getPayloadBuilders(), new GoogleChatBuilder()];
+        return [...parent::getPayloadBuilders(), new GoogleChatBuilder($this->getParameterPolicy(), $this->getLogger())];
+    }
+
+    /**
+     * The compatibility endpoint counts thinking tokens in the total only: they are added to the output tokens.
+     */
+    #[Override]
+    protected function parseResult(#[SensitiveParameter] array $data, ?string $requestId): ChatResultInterface
+    {
+        $usage = is_array($data['usage'] ?? null) ? $data['usage'] : [];
+        $prompt = $usage['prompt_tokens'] ?? null;
+        $completion = $usage['completion_tokens'] ?? null;
+        $total = $usage['total_tokens'] ?? null;
+
+        if (is_int($prompt) && is_int($completion) && is_int($total)
+            && $prompt >= 0 && $completion >= 0 && $total > $prompt + $completion) {
+            $data['usage']['completion_tokens'] = $total - $prompt;
+        }
+
+        return parent::parseResult($data, $requestId);
     }
 }

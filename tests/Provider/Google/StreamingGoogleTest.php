@@ -108,4 +108,20 @@ class StreamingGoogleTest extends StreamingOpenAiCompatibleTestCase
         $this->assertSame(['a' => 10, 'b' => 20], $calls[1]->arguments);
         $this->assertSame(['extra_content' => $signature], $calls[0]->additionalFields);
     }
+
+    public function testThinkingTokensAreCountedAsOutput(): void
+    {
+        $transport = new ChunkTransport([new ChunkResponse([
+            $this->delta(['role' => 'assistant', 'content' => 'Answer'], 'stop'),
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":13,\"completion_tokens\":3,\"total_tokens\":85}}\n\n",
+            "data: [DONE]\n\n",
+        ])]);
+
+        $events = $this->events($this->createProvider($this->createStub(ClientInterface::class), $transport));
+
+        $usage = end($events)->result->getUsage();
+        $this->assertSame(13, $usage->getPromptTokens());
+        $this->assertSame(72, $usage->getCompletionTokens());
+        $this->assertSame(85, $usage->getTotalTokens());
+    }
 }
