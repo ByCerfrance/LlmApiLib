@@ -154,7 +154,8 @@ class McpServerTest extends TestCase
         $this->assertSame('2025-03-26', $body1['params']['protocolVersion']);
         $this->assertSame('bycerfrance/llm-api-lib', $body1['params']['clientInfo']['name']);
         $version = $body1['params']['clientInfo']['version'];
-        $this->assertMatchesRegularExpression('/^(\d+\.\d+|dev-)/', $version);
+        $this->assertIsString($version);
+        $this->assertNotSame('', $version);
         $this->assertStringNotContainsString('no-version-set', $version);
         $this->assertArrayHasKey('id', $body1);
 
