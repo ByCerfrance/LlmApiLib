@@ -19,6 +19,9 @@ use Psr\Log\LoggerInterface;
  */
 readonly class MistralChatBuilder implements BuilderInterface
 {
+    /** Tool-call field carrying the reasoning chunks of an assistant turn between two requests. */
+    public const string REASONING_FIELD = 'mistral_reasoning';
+
     public function __construct(
         private ?LoggerInterface $logger = null,
     ) {
@@ -73,6 +76,32 @@ readonly class MistralChatBuilder implements BuilderInterface
 
         if (($payload['tool_choice'] ?? null) === ToolChoice::REQUIRED || ($payload['tool_choice'] ?? null) === 'required') {
             $payload['tool_choice'] = 'any';
+        }
+
+        foreach ($payload['messages'] ?? [] as $index => $message) {
+            if (!is_array($message) || !is_array($message['tool_calls'] ?? null)) {
+                continue;
+            }
+            $reasoning = [];
+
+            foreach ($message['tool_calls'] as $position => $call) {
+                if (!is_array($call) || !array_key_exists(self::REASONING_FIELD, $call)) {
+                    continue;
+                }
+
+                if (is_array($call[self::REASONING_FIELD])) {
+                    array_push($reasoning, ...array_values($call[self::REASONING_FIELD]));
+                }
+                unset($payload['messages'][$index]['tool_calls'][$position][self::REASONING_FIELD]);
+            }
+
+            if ($reasoning !== []) {
+                // Send the reasoning back where Mistral produced it: in the content, before the answer text.
+                $text = $message['content'] ?? null;
+                $payload['messages'][$index]['content'] = is_string($text) && $text !== ''
+                    ? [...$reasoning, ['type' => 'text', 'text' => $text]]
+                    : $reasoning;
+            }
         }
 
         return $payload;

@@ -30,15 +30,27 @@ readonly class Mistral extends AbstractOpenAiCompatible
     /**
      * Mistral returns the content as a list of chunks when the model reasons.
      *
+     * The answer text becomes the content. The reasoning that led to tool calls is kept with the first
+     * invocation: Mistral calls the tools again unless that reasoning is sent back with them.
+     *
      * @see https://docs.mistral.ai/inference/conversations/reasoning
      */
     #[Override]
     protected function parseResult(#[SensitiveParameter] array $data, ?string $requestId): ChatResultInterface
     {
-        $content = $data['choices'][0]['message']['content'] ?? null;
+        $message = $data['choices'][0]['message'] ?? null;
 
-        if (is_array($content)) {
-            $data['choices'][0]['message']['content'] = self::chunksToText($content);
+        if (is_array($message) && is_array($message['content'] ?? null)) {
+            $chunks = $message['content'];
+            $data['choices'][0]['message']['content'] = self::chunksToText($chunks);
+            $reasoning = array_values(array_filter(
+                $chunks,
+                static fn (mixed $chunk): bool => is_array($chunk) && ($chunk['type'] ?? null) === 'thinking',
+            ));
+
+            if ($reasoning !== [] && is_array($message['tool_calls'][0] ?? null)) {
+                $data['choices'][0]['message']['tool_calls'][0][MistralChatBuilder::REASONING_FIELD] = $reasoning;
+            }
         }
 
         return parent::parseResult($data, $requestId);

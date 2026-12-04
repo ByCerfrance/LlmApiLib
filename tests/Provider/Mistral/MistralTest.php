@@ -18,6 +18,7 @@ use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
 use ByCerfrance\LlmApiLib\Chat\ToolChoice;
+use ByCerfrance\LlmApiLib\Content\JsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Normalization\NullPromptNormalizer;
@@ -34,9 +35,15 @@ use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Tests\Provider\OpenAiCompatible\OpenAiCompatibleTestCase;
+use ByCerfrance\LlmApiLib\Tool\AbstractTool;
+use ByCerfrance\LlmApiLib\Tool\InvocationRegistry;
 use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
+use ByCerfrance\LlmApiLib\Tool\Tool;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
+use ByCerfrance\LlmApiLib\Tool\ToolCollection;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
+use ByCerfrance\LlmApiLib\Tool\ToolResult;
+use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -76,6 +83,13 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(ChatResult::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(ToolCall::class)]
+#[UsesClass(JsonContent::class)]
+#[UsesClass(AbstractTool::class)]
+#[UsesClass(InvocationRegistry::class)]
+#[UsesClass(Tool::class)]
+#[UsesClass(ToolCollection::class)]
+#[UsesClass(ToolResult::class)]
+#[UsesClass(ToolSchema::class)]
 class MistralTest extends OpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client): AbstractOpenAiCompatible
@@ -183,19 +197,49 @@ class MistralTest extends OpenAiCompatibleTestCase
         $this->assertSame(FinishReason::STOP, $response->getResult()->getFinishReason());
     }
 
-    public function testReasoningBeforeAToolCallKeepsTheInvocation(): void
+    public function testReasoningBeforeToolCallsIsSentBackWithThem(): void
     {
+        $reasoning = ['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'I should add.']], 'closed' => true];
+        $requests = [];
         $client = $this->createStub(ClientInterface::class);
-        $client->method('sendRequest')->willReturn(new Response(json_encode(['choices' => [[
-            'message' => ['role' => 'assistant', 'content' => [
-                ['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'private reasoning']], 'closed' => true],
-            ], 'tool_calls' => [['id' => 'q8xuqyyUM', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{"a":20,"b":22}']]]],
-            'finish_reason' => 'tool_calls',
-        ]]], JSON_THROW_ON_ERROR)));
+        $client->method('sendRequest')->willReturnCallback(function (RequestInterface $request) use (&$requests, $reasoning): ResponseInterface {
+            $requests[] = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
 
-        $result = (new Mistral('key', $client))->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Add 20 and 22.']))));
+            return count($requests) > 1 ? $this->response() : new Response(json_encode(['choices' => [[
+                'message' => ['role' => 'assistant', 'content' => [$reasoning], 'tool_calls' => [
+                    ['id' => 'q8xuqyyUM', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{"a":20,"b":22}'], 'index' => 0],
+                    ['id' => 'a1b2c3d4e', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{"a":1,"b":2}'], 'index' => 1],
+                ]],
+                'finish_reason' => 'tool_calls',
+            ]]], JSON_THROW_ON_ERROR));
+        });
+        $tool = new Tool('add', 'Add', ['type' => 'object'], static fn (array $arguments): int => $arguments['a'] + $arguments['b']);
 
-        $this->assertSame('add', $result->getToolCalls()[0]->name);
-        $this->assertSame('', (string) $result->getMessage()->getContent());
+        $response = (new Chat(new Mistral('key', $client), new Model('model')))
+            ->chat(new ChatRequest(new Conversation(['Add the numbers.']), reasoningEffort: ReasoningEffort::HIGH, tools: new ToolCollection($tool)));
+
+        $this->assertSame('Answer', $response->getText());
+        $assistant = $requests[1]['messages'][1];
+        $this->assertSame([$reasoning], $assistant['content']);
+        $this->assertSame(['id', 'type', 'function', 'index'], array_keys($assistant['tool_calls'][0]));
+        $this->assertSame(['q8xuqyyUM', 'a1b2c3d4e'], array_column($assistant['tool_calls'], 'id'));
+        $this->assertSame('', (string) $response->getTurns()[0]->getMessage()->getContent());
+    }
+
+    public function testReasoningIsSentBackBeforeTheAnswerText(): void
+    {
+        $reasoning = ['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'I should add.']]];
+        $payload = (new MistralChatBuilder())->build(new ChatPayload(['messages' => [
+            ['role' => 'assistant', 'content' => 'Adding now.', 'tool_calls' => [
+                ['id' => 'q8xuqyyUM', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{}'], MistralChatBuilder::REASONING_FIELD => [$reasoning]],
+                ['id' => 'a1b2c3d4e', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{}'], MistralChatBuilder::REASONING_FIELD => 'not a chunk list'],
+            ]],
+            ['role' => 'assistant', 'content' => 'No reasoning.', 'tool_calls' => [['id' => 'z9y8x7w6v', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{}']]]],
+        ]]), new BuildContext());
+
+        $this->assertSame([$reasoning, ['type' => 'text', 'text' => 'Adding now.']], $payload['messages'][0]['content']);
+        $this->assertArrayNotHasKey(MistralChatBuilder::REASONING_FIELD, $payload['messages'][0]['tool_calls'][0]);
+        $this->assertArrayNotHasKey(MistralChatBuilder::REASONING_FIELD, $payload['messages'][0]['tool_calls'][1]);
+        $this->assertSame('No reasoning.', $payload['messages'][1]['content']);
     }
 }
