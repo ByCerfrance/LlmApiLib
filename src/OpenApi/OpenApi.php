@@ -39,7 +39,7 @@ use SensitiveParameter;
  *
  *     // Use directly or with filtering:
  *     $request->withTools($openApi);
- *     $request->withTools(new FilteredToolCollection($openApi, ['getPetById', '!deletePet']));
+ *     $request->withTools(new FilteredToolCollection($openApi, include: ['getPetById']));
  *
  * @see https://spec.openapis.org/oas/v3.1.0
  */

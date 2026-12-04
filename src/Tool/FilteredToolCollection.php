@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Tool;
 
 use CallbackFilterIterator;
+use InvalidArgumentException;
 use Override;
 use RuntimeException;
 use Traversable;
@@ -12,39 +13,39 @@ use Traversable;
 /**
  * Decorator that filters tools from any ToolCollectionInterface.
  *
- * Supports include and exclude patterns:
- * - ['tool_a', 'tool_b'] → only tool_a and tool_b are allowed
- * - ['!tool_c'] → all tools except tool_c
- * - ['tool_a', '!tool_c'] → include takes priority: only tool_a
+ * - include: ['tool_a', 'tool_b'] → only tool_a and tool_b are exposed
+ * - include: [] → no tool is exposed
+ * - exclude: ['tool_c'] → every tool except tool_c
+ * - include: ['tool_a', 'tool_c'], exclude: ['tool_c'] → only tool_a
  *
  * Usage:
  *
- *     $filtered = new FilteredToolCollection($mcpServer, ['get_weather', '!admin_tool']);
+ *     $filtered = new FilteredToolCollection($mcpServer, include: ['get_weather']);
  *     $request->withTools($filtered);
  */
 readonly class FilteredToolCollection implements ToolCollectionInterface
 {
-    /** @var string[] */
-    private array $includes;
-
-    /** @var string[] */
-    private array $excludes;
-
     /**
      * @param ToolCollectionInterface $inner The tool collection to filter
-     * @param string[] $operations Filter rules: tool names to include, prefixed with '!' to exclude
+     * @param string[]|null $include Names of the only tools to expose; null for no restriction, an empty list for none
+     * @param string[] $exclude Names of tools to hide, even when they are included
+     *
+     * @throws InvalidArgumentException When a name uses the removed "!name" syntax
      */
     public function __construct(
         private ToolCollectionInterface $inner,
-        array $operations,
+        private ?array $include = null,
+        private array $exclude = [],
     ) {
-        $this->includes = array_values(
-            array_filter($operations, fn (string $op): bool => !str_starts_with($op, '!'))
-        );
-        $this->excludes = array_map(
-            fn (string $op): string => ltrim($op, '!'),
-            array_values(array_filter($operations, fn (string $op): bool => str_starts_with($op, '!')))
-        );
+        foreach ([...($include ?? []), ...$exclude] as $name) {
+            if (str_starts_with($name, '!')) {
+                throw new InvalidArgumentException(sprintf(
+                    'The "%s" syntax is no longer supported: pass "%s" in the exclude argument.',
+                    $name,
+                    substr($name, 1),
+                ));
+            }
+        }
     }
 
     #[Override]
@@ -98,18 +99,12 @@ readonly class FilteredToolCollection implements ToolCollectionInterface
         return iterator_to_array($this->getIterator(), false);
     }
 
-    /**
-     * Check if a tool name is allowed by the filter rules.
-     *
-     * If includes are specified, only those are allowed (excludes are ignored).
-     * Otherwise, everything except excludes is allowed.
-     */
     private function isAllowed(string $name): bool
     {
-        if (!empty($this->includes)) {
-            return in_array($name, $this->includes, true);
+        if ($this->include !== null && !in_array($name, $this->include, true)) {
+            return false;
         }
 
-        return !in_array($name, $this->excludes, true);
+        return !in_array($name, $this->exclude, true);
     }
 }

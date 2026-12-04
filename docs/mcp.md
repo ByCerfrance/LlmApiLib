@@ -69,11 +69,20 @@ Use this configuration variant before creating the ChatRequest:
 ```php
 use ByCerfrance\LlmApiLib\Tool\FilteredToolCollection;
 
-$tools = new FilteredToolCollection($server, ['get_weather', 'list_fields']);
+$tools = new FilteredToolCollection($server, include: ['get_weather', 'list_fields']);
 $request = new ChatRequest(new Conversation([$prompt]), tools: $tools);
 ```
 
 Replace the names with tools your server actually provides. Filtering changes the collection exposed to the model, not the server itself.
+
+| Argument | Effect |
+| --- | --- |
+| `include: ['a', 'b']` | Only `a` and `b` are exposed |
+| `include: []` | No tool is exposed |
+| `exclude: ['c']` | Every tool except `c` |
+| both | The included tools, minus the excluded ones |
+
+An empty `include` list exposes nothing, so an allow-list read from configuration that turns out empty does not open every tool. Leave `include` out, or pass `null`, to apply no allow-list.
 
 ## Sessions and interruptions
 
