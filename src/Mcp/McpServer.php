@@ -8,6 +8,7 @@ use ByCerfrance\LlmApiLib\Mcp\Transport\TransportInterface;
 use ByCerfrance\LlmApiLib\Tool\AbstractLazyToolCollection;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
+use Composer\InstalledVersions;
 use Override;
 use RuntimeException;
 
@@ -25,6 +26,10 @@ use RuntimeException;
  */
 class McpServer extends AbstractLazyToolCollection
 {
+    private const PACKAGE = 'bycerfrance/llm-api-lib';
+    /** Reported when Composer cannot tell which release is installed. */
+    private const FALLBACK_VERSION = '2.0';
+
     private array $serverCapabilities = [];
     private array $serverInfo = [];
     private int $jsonRpcId = 0;
@@ -154,13 +159,24 @@ class McpServer extends AbstractLazyToolCollection
             'protocolVersion' => $this->protocolVersion,
             'capabilities' => (object)[],
             'clientInfo' => [
-                'name' => 'bycerfrance/llm-api-lib',
-                'version' => '2.0.0',
+                'name' => self::PACKAGE,
+                'version' => self::clientVersion(),
             ],
         ]);
 
         $this->serverCapabilities = $result['capabilities'] ?? [];
         $this->serverInfo = $result['serverInfo'] ?? [];
+    }
+
+    private static function clientVersion(): string
+    {
+        if (!class_exists(InstalledVersions::class) || !InstalledVersions::isInstalled(self::PACKAGE)) {
+            return self::FALLBACK_VERSION;
+        }
+        $version = InstalledVersions::getPrettyVersion(self::PACKAGE);
+
+        // A root checkout without version metadata reports a placeholder.
+        return $version === null || str_contains($version, 'no-version-set') ? self::FALLBACK_VERSION : $version;
     }
 
     /**
