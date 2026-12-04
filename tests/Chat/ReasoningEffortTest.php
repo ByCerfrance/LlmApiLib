@@ -45,35 +45,4 @@ class ReasoningEffortTest extends TestCase
     {
         $this->assertCount(5, ReasoningEffort::cases());
     }
-
-    public function testFallback(): void
-    {
-        $this->assertSame(ReasoningEffort::HIGH, ReasoningEffort::XHIGH->fallback());
-        $this->assertSame(ReasoningEffort::MEDIUM, ReasoningEffort::HIGH->fallback());
-        $this->assertSame(ReasoningEffort::LOW, ReasoningEffort::MEDIUM->fallback());
-        $this->assertSame(ReasoningEffort::NONE, ReasoningEffort::LOW->fallback());
-        $this->assertNull(ReasoningEffort::NONE->fallback());
-    }
-
-    public function testFallbackChain(): void
-    {
-        $effort = ReasoningEffort::XHIGH;
-        $chain = [];
-
-        while (null !== $effort) {
-            $chain[] = $effort;
-            $effort = $effort->fallback();
-        }
-
-        $this->assertSame(
-            [
-                ReasoningEffort::XHIGH,
-                ReasoningEffort::HIGH,
-                ReasoningEffort::MEDIUM,
-                ReasoningEffort::LOW,
-                ReasoningEffort::NONE,
-            ],
-            $chain,
-        );
-    }
 }

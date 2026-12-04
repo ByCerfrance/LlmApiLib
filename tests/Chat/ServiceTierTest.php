@@ -43,28 +43,4 @@ class ServiceTierTest extends TestCase
     {
         $this->assertCount(4, ServiceTier::cases());
     }
-
-    public function testFallback(): void
-    {
-        $this->assertSame(ServiceTier::AUTO, ServiceTier::PRIORITY->fallback());
-        $this->assertSame(ServiceTier::AUTO, ServiceTier::FLEX->fallback());
-        $this->assertSame(ServiceTier::DEFAULT, ServiceTier::AUTO->fallback());
-        $this->assertNull(ServiceTier::DEFAULT->fallback());
-    }
-
-    public function testFallbackChain(): void
-    {
-        $tier = ServiceTier::PRIORITY;
-        $chain = [];
-
-        while (null !== $tier) {
-            $chain[] = $tier;
-            $tier = $tier->fallback();
-        }
-
-        $this->assertSame(
-            [ServiceTier::PRIORITY, ServiceTier::AUTO, ServiceTier::DEFAULT],
-            $chain,
-        );
-    }
 }

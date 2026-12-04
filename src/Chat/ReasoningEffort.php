@@ -18,20 +18,4 @@ enum ReasoningEffort: string
     case MEDIUM = 'medium';
     case HIGH = 'high';
     case XHIGH = 'xhigh';
-
-    /**
-     * Get the fallback effort level.
-     *
-     * @return self|null
-     */
-    public function fallback(): ?self
-    {
-        return match ($this) {
-            self::XHIGH => self::HIGH,
-            self::HIGH => self::MEDIUM,
-            self::MEDIUM => self::LOW,
-            self::LOW => self::NONE,
-            self::NONE => null,
-        };
-    }
 }
