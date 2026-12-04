@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RequiresFunction;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 #[CoversClass(CurlStreamingTransport::class)]
 #[CoversClass(CurlStreamingResponse::class)]
@@ -76,5 +77,45 @@ class CurlStreamingTransportTest extends TestCase
         // Destroy the response within this test so its destructor is not attributed to a later one.
         $response = null;
         gc_collect_cycles();
+    }
+
+    public function testProxyTunnelHeadersAreNotTakenForTheResponse(): void
+    {
+        $process = proc_open(
+            [PHP_BINARY, __DIR__ . '/Fixture/proxy.php'],
+            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes
+        );
+        // libcurl reads the lowercase variables first.
+        $environment = ['https_proxy' => getenv('https_proxy'), 'no_proxy' => getenv('no_proxy')];
+        $response = null;
+
+        try {
+            $address = trim((string) fgets($pipes[1]));
+            $this->assertNotSame('', $address, 'Local fixture proxy must start.');
+            putenv('https_proxy=http://' . $address);
+            putenv('no_proxy=');
+            // The proxy resolves the host: the name is never looked up and no request leaves the machine.
+            $response = (new CurlStreamingTransport(8000))->open(new Request(method: 'GET', uri: 'https://origin.invalid/'));
+            // The tunnel is established, then closed: its 200 status is not the status of the response.
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('Streaming transport failed before response headers.');
+            $response->getStatusCode();
+        } finally {
+            $response?->close();
+
+            foreach ($environment as $name => $value) {
+                putenv($value === false ? $name : $name . '=' . $value);
+            }
+            proc_terminate($process);
+
+            foreach ($pipes as $pipe) {
+                fclose($pipe);
+            }
+            proc_close($process);
+            // Destroy the response within this test so its destructor is not attributed to a later one.
+            $response = null;
+            gc_collect_cycles();
+        }
     }
 }
