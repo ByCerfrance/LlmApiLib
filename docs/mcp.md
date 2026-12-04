@@ -50,6 +50,8 @@ try {
 
 Initialization negotiates the protocol and discovers tools. It also happens lazily on first tool access; the explicit call above makes the lifecycle easier to see. The model decides which tools to request unless you configure tool choice.
 
+Providers only accept tool names made of letters, digits, `_` and `-`, so each tool is exposed with any other character replaced by `_` and its name truncated to 64 characters (`files.read` becomes `files_read`), while the server is still called with the original name; discovery fails if two tools end up with the same exposed name.
+
 Expected output depends on your server: a tool count, possibly notifications, and a final answer. For a deterministic example, `php examples/mcp-sse.php` prints **Double: 42** using offline fixtures ([script](../examples/mcp-sse.php)).
 
 ## JSON and SSE

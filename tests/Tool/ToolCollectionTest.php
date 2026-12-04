@@ -151,9 +151,13 @@ class ToolCollectionTest extends TestCase
 
     public function testCallbackCanReturnCompletedResult(): void
     {
-        $result = new ToolResult('id', 'complete');
-        $tool = new Tool('work', 'Work', [], static fn (): ToolResult => $result);
-        $this->assertSame($result, (new ToolCollection($tool))->execute(new ToolCall('id', 'work', [])));
+        $content = new JsonContent(['status' => 'complete']);
+        $tool = new Tool('work', 'Work', [], static fn (): ToolResult => new ToolResult('anything', $content));
+        $result = (new ToolCollection($tool))->execute(new ToolCall('id', 'work', []));
+
+        // The callback cannot know the call ID: only its content is kept.
+        $this->assertSame('id', $result->getToolCallId());
+        $this->assertSame($content, $result->getContent());
     }
 
     public function testIterable(): void

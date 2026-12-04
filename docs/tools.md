@@ -64,7 +64,7 @@ The provider receives the tool result as text:
 | Array or `JsonSerializable` object | Its JSON representation, e.g. `{"total":42}`; objects control the result through `jsonSerialize()` |
 | `stdClass` | A JSON object containing its public properties; `new stdClass()` gives `{}` |
 | Text `ContentInterface` | Its serialized content: strings pass through, absent content (`NullContent`) is empty text, and an `ArrayContent` of text parts is sent as JSON text |
-| `ToolResult` | The supplied result, including its tool call ID |
+| `ToolResult` | Its content is used; the call ID is set by the library |
 
 Media content (`ImageUrlContent`, `DocumentUrlContent`, `InputAudioContent`, alone or inside an `ArrayContent`) is
 rejected: a tool message is text, so the model would receive the encoded bytes instead of the media. Return a

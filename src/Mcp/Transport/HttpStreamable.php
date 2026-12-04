@@ -12,6 +12,7 @@ use Override;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
+use SensitiveParameter;
 
 /**
  * MCP Streamable HTTP with optional progressive JSON/SSE delivery.
@@ -34,6 +35,7 @@ class HttpStreamable implements TransportInterface
     public function __construct(
         private readonly string $uri,
         private readonly ClientInterface $client,
+        #[SensitiveParameter]
         private readonly array $headers = [],
         private readonly ?StreamingTransportInterface $streamingTransport = null,
         private readonly ?Closure $notificationHandler = null,

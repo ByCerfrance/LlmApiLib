@@ -12,7 +12,10 @@ use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
+use ReflectionMethod;
+use ReflectionParameter;
 use RuntimeException;
+use SensitiveParameter;
 
 #[CoversClass(HttpStreamable::class)]
 class HttpStreamableTest extends TestCase
@@ -78,6 +81,20 @@ class HttpStreamableTest extends TestCase
         $transport = new HttpStreamable('https://mcp.example.com/mcp', $client);
 
         $this->assertInstanceOf(TransportInterface::class, $transport);
+    }
+
+    public function testHeadersAreHiddenFromStackTraces(): void
+    {
+        $parameters = (new ReflectionMethod(HttpStreamable::class, '__construct'))->getParameters();
+        $sensitive = array_filter(
+            $parameters,
+            static fn (ReflectionParameter $parameter): bool => $parameter->getAttributes(SensitiveParameter::class) !== [],
+        );
+
+        $this->assertSame(['headers'], array_values(array_map(
+            static fn (ReflectionParameter $parameter): string => $parameter->getName(),
+            $sensitive,
+        )));
     }
 
     // -----------------------------------------------------------------------

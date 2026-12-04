@@ -54,6 +54,10 @@ readonly class ToolExecutor
                 'invalid_arguments' => 'Arguments do not match the tool JSON Schema.',
                 default => 'Tool execution failed.',
             }]]);
+            // The error result is kept so a repeated invocation does not run the tool again.
+            $registry->record($call, $result);
+
+            return $result;
         }
         $registry->record($call, $result);
         $this->observer?->observe(new ExecutionEvent($call->id, 'tool.completed', $call->name));

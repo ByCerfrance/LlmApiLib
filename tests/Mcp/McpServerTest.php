@@ -4,49 +4,63 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Tests\Mcp;
 
+use Berlioz\Http\Message\Response;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Mcp\McpServer;
 use ByCerfrance\LlmApiLib\Mcp\McpTool;
+use ByCerfrance\LlmApiLib\Mcp\Transport\HttpStreamable;
 use ByCerfrance\LlmApiLib\Mcp\Transport\TransportInterface;
+use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkResponse;
+use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkTransport;
 use ByCerfrance\LlmApiLib\Tool\AbstractLazyToolCollection;
 use ByCerfrance\LlmApiLib\Tool\AbstractTool;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolCollectionInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
+use ByCerfrance\LlmApiLib\Transport\SseDecoder;
+use ByCerfrance\LlmApiLib\Transport\SseEvent;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
 use RuntimeException;
+use Throwable;
 
 #[CoversClass(McpServer::class)]
 #[CoversClass(AbstractLazyToolCollection::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(McpTool::class)]
+#[UsesClass(HttpStreamable::class)]
 #[UsesClass(AbstractTool::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(ToolResult::class)]
+#[UsesClass(SseDecoder::class)]
+#[UsesClass(SseEvent::class)]
 class McpServerTest extends TestCase
 {
     /**
-     * Encode a JSON-RPC success response.
+     * Build a JSON-RPC success response; the transport double adds the ID of the request.
      */
-    private function jsonRpcResult(array $result): string
+    private function jsonRpcResult(array $result): array
     {
-        return json_encode(['jsonrpc' => '2.0', 'id' => 1, 'result' => $result]);
+        return ['jsonrpc' => '2.0', 'result' => $result];
     }
 
     /**
-     * Encode a JSON-RPC error response.
+     * Build a JSON-RPC error response; the transport double adds the ID of the request.
      */
-    private function jsonRpcError(int $code, string $message): string
+    private function jsonRpcError(int $code, string $message): array
     {
-        return json_encode(['jsonrpc' => '2.0', 'id' => 1, 'error' => ['code' => $code, 'message' => $message]]);
+        return ['jsonrpc' => '2.0', 'error' => ['code' => $code, 'message' => $message]];
     }
 
     /**
      * Build a mock TransportInterface that returns responses in sequence.
      *
-     * @param string[] $requestResponses Responses for request() calls (in order)
+     * @param list<array|string|Throwable> $requestResponses Outcomes of request() calls (in order): a JSON-RPC
+     *                                                       response answering the request ID, a raw body or a failure
      * @param int $notifyCount Expected number of notify() calls
      * @param string|null $sessionId Session ID to return from getSessionId()
      * @param string[]|null &$capturedRequests Array to capture request() bodies
@@ -68,8 +82,17 @@ class McpServerTest extends TestCase
             ->method('request')
             ->willReturnCallback(function (string $body) use (&$requestResponses, &$capturedRequests): string {
                 $capturedRequests[] = $body;
+                $response = array_shift($requestResponses);
 
-                return array_shift($requestResponses);
+                if ($response instanceof Throwable) {
+                    throw $response;
+                }
+
+                if (is_string($response)) {
+                    return $response;
+                }
+
+                return json_encode(['id' => json_decode($body, true, flags: JSON_THROW_ON_ERROR)['id']] + $response, JSON_THROW_ON_ERROR);
             });
 
         $transport->expects($this->exactly($notifyCount))
@@ -89,7 +112,7 @@ class McpServerTest extends TestCase
      *
      * @param array $tools Tools for tools/list response
      *
-     * @return string[] Two JSON-RPC responses: [initialize, tools/list]
+     * @return list<array> Two JSON-RPC responses: [initialize, tools/list]
      */
     private function initResponses(array $tools = []): array
     {
@@ -108,7 +131,7 @@ class McpServerTest extends TestCase
      *
      * @param array $tools Tools to discover
      * @param string|null $sessionId Session ID
-     * @param string[] $extraRequestResponses Additional responses after init
+     * @param list<array|string|Throwable> $extraRequestResponses Additional responses after init
      * @param array|null &$capturedRequests Captured request() bodies
      * @param array|null &$capturedNotifications Captured notify() bodies
      */
@@ -350,6 +373,90 @@ class McpServerTest extends TestCase
         $this->assertSame('cursor-page-2', $body3['params']['cursor']);
     }
 
+    public static function finalCursors(): iterable
+    {
+        yield 'empty string' => [''];
+        yield 'null' => [null];
+        yield 'integer' => [2];
+        yield 'boolean' => [true];
+        yield 'object' => [['page' => 2]];
+    }
+
+    #[DataProvider('finalCursors')]
+    public function testEmptyOrMalformedCursorEndsDiscovery(mixed $cursor): void
+    {
+        // The transport expects exactly two requests: no second tools/list page is asked.
+        $transport = $this->createTransport(
+            requestResponses: [
+                $this->initResponses()[0],
+                $this->jsonRpcResult([
+                    'tools' => [['name' => 'tool_a', 'description' => 'A', 'inputSchema' => []]],
+                    'nextCursor' => $cursor,
+                ]),
+            ],
+            notifyCount: 1,
+        );
+
+        $this->assertSame(1, (new McpServer(transport: $transport))->count());
+    }
+
+    public function testRepeatedCursorIsRejected(): void
+    {
+        $page = $this->jsonRpcResult(['tools' => [], 'nextCursor' => 'same-cursor']);
+        $transport = $this->createTransport(
+            requestResponses: [$this->initResponses()[0], $page, $page],
+            notifyCount: 1,
+        );
+        $server = new McpServer(transport: $transport);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('MCP server repeated a tools/list cursor.');
+        $server->initialize();
+    }
+
+    public function testToolNamesAreMadeAcceptableToProviders(): void
+    {
+        $long = str_repeat('a', 70);
+        $capturedRequests = [];
+        $server = $this->createInitializedServer(
+            tools: [
+                ['name' => 'files.read', 'description' => 'Read', 'inputSchema' => ['type' => 'object']],
+                ['name' => 'été/search v2', 'description' => 'Search', 'inputSchema' => []],
+                ['name' => $long, 'description' => 'Long', 'inputSchema' => []],
+                ['name' => 'Valid-name_1', 'description' => 'Valid', 'inputSchema' => []],
+            ],
+            extraRequestResponses: [$this->jsonRpcResult(['content' => [['type' => 'text', 'text' => 'content']]])],
+            capturedRequests: $capturedRequests,
+        );
+
+        $this->assertSame(
+            ['files_read', '_t__search_v2', str_repeat('a', 64), 'Valid-name_1'],
+            array_map(static fn (McpTool $tool): string => $tool->getName(), iterator_to_array($server)),
+        );
+        $this->assertFalse($server->has('files.read'));
+        $tool = $server->get('files_read');
+        $this->assertInstanceOf(McpTool::class, $tool);
+        $this->assertSame('files.read', $tool->getOriginalName());
+        $this->assertSame('files_read', $tool->jsonSerialize()['function']['name']);
+
+        $result = $server->execute(new ToolCall('call_1', 'files_read', ['path' => '/tmp']));
+
+        $this->assertSame('content', (string)$result->getContent());
+        $this->assertSame('files.read', json_decode($capturedRequests[2], true)['params']['name']);
+    }
+
+    public function testToolsSharingAnExposedNameAreRejected(): void
+    {
+        $server = $this->createInitializedServer(tools: [
+            ['name' => 'files.read', 'description' => 'Read', 'inputSchema' => []],
+            ['name' => 'files_read', 'description' => 'Read too', 'inputSchema' => []],
+        ]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('MCP tools share the name "files_read".');
+        $server->initialize();
+    }
+
     public function testDiscoverToolsWithMissingDescription(): void
     {
         $server = $this->createInitializedServer(tools: [
@@ -501,6 +608,56 @@ class McpServerTest extends TestCase
         $this->assertSame('42', (string)$result->getContent());
     }
 
+    public function testExecuteKeepsNestedEmptyObjects(): void
+    {
+        $capturedRequests = [];
+        $server = $this->createInitializedServer(
+            tools: [['name' => 'search', 'description' => 'Search', 'inputSchema' => ['type' => 'object']]],
+            extraRequestResponses: [$this->jsonRpcResult(['content' => [['type' => 'text', 'text' => 'ok']]])],
+            capturedRequests: $capturedRequests,
+        );
+        $toolCall = ToolCall::fromArray([
+            'id' => 'call_1',
+            'type' => 'function',
+            'function' => ['name' => 'search', 'arguments' => '{"filter":{},"tags":[],"sort":{"by":{}}}'],
+        ]);
+
+        $server->execute($toolCall);
+
+        $this->assertStringContainsString(
+            '"params":{"name":"search","arguments":{"filter":{},"tags":[],"sort":{"by":{}}}}',
+            $capturedRequests[2],
+        );
+    }
+
+    public function testExecuteSendsAnObjectWithoutArguments(): void
+    {
+        $capturedRequests = [];
+        $server = $this->createInitializedServer(
+            tools: [['name' => 'ping', 'description' => 'Ping', 'inputSchema' => []]],
+            extraRequestResponses: [
+                $this->jsonRpcResult(['content' => [['type' => 'text', 'text' => 'pong']]]),
+                $this->jsonRpcResult(['content' => [['type' => 'text', 'text' => 'pong']]]),
+            ],
+            capturedRequests: $capturedRequests,
+        );
+
+        $server->execute(new ToolCall('call_1', 'ping', []));
+        $server->callTool('ping', []);
+
+        $this->assertStringContainsString('"arguments":{}', $capturedRequests[2]);
+        $this->assertStringContainsString('"arguments":{}', $capturedRequests[3]);
+    }
+
+    public function testExecuteUnknownToolIsNotSentToTheServer(): void
+    {
+        $server = $this->createInitializedServer();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Tool "unknown" not found in collection');
+        $server->execute(new ToolCall('call_1', 'unknown', []));
+    }
+
     // -----------------------------------------------------------------------
     // Error handling tests
     // -----------------------------------------------------------------------
@@ -530,6 +687,191 @@ class McpServerTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('MCP HTTP error (500 Internal Server Error)');
         $server->initialize();
+    }
+
+    public function testStreamedResponsesPassEnvelopeValidation(): void
+    {
+        $responses = [];
+
+        foreach ([
+            ['protocolVersion' => '2025-06-18', 'capabilities' => []],
+            ['tools' => [['name' => 'my_tool', 'inputSchema' => ['type' => 'object']]]],
+            ['content' => [['type' => 'text', 'text' => 'streamed']]],
+        ] as $index => $result) {
+            $message = json_encode(['jsonrpc' => '2.0', 'id' => $index + 1, 'result' => $result], JSON_THROW_ON_ERROR);
+            // Discovery is answered as JSON, the other requests as SSE preceded by a notification.
+            $responses[] = $index === 1
+                ? new ChunkResponse([$message], headers: ['content-type' => 'application/json'])
+                : new ChunkResponse(["data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\ndata: $message\n\n"]);
+        }
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturn(new Response('', 202));
+        $server = new McpServer(
+            new HttpStreamable('https://mcp.example.com/mcp', $client, streamingTransport: new ChunkTransport($responses)),
+            '2025-06-18',
+        );
+
+        $this->assertSame('streamed', $server->callTool('my_tool', []));
+    }
+
+    public static function invalidEnvelopes(): iterable
+    {
+        yield 'empty list' => ['[]'];
+        yield 'empty object' => ['{}'];
+        yield 'null' => ['null'];
+        yield 'text' => ['"ok"'];
+        yield 'batch' => ['[{"jsonrpc":"2.0","id":1,"result":{}}]'];
+        yield 'missing result' => ['{"jsonrpc":"2.0","id":1}'];
+        yield 'null result' => ['{"jsonrpc":"2.0","id":1,"result":null}'];
+        yield 'scalar result' => ['{"jsonrpc":"2.0","id":1,"result":"ok"}'];
+        yield 'wrong ID' => ['{"jsonrpc":"2.0","id":2,"result":{}}'];
+        yield 'ID of another type' => ['{"jsonrpc":"2.0","id":"1","result":{}}'];
+        yield 'missing ID' => ['{"jsonrpc":"2.0","result":{}}'];
+        yield 'missing version' => ['{"id":1,"result":{}}'];
+        yield 'wrong version' => ['{"jsonrpc":"1.0","id":1,"result":{}}'];
+        yield 'scalar error' => ['{"jsonrpc":"2.0","id":1,"error":"failed"}'];
+    }
+
+    #[DataProvider('invalidEnvelopes')]
+    public function testInvalidJsonRpcEnvelopeIsRejected(string $body): void
+    {
+        $server = new McpServer(transport: $this->createTransport(requestResponses: [$body]));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Invalid MCP JSON-RPC response.');
+        $server->initialize();
+    }
+
+    public function testToolCallWithInvalidEnvelopeIsNotAnEmptyResult(): void
+    {
+        $server = $this->createInitializedServer(
+            tools: [['name' => 'my_tool', 'description' => 'Tool', 'inputSchema' => []]],
+            // The third request has the ID 3: this response belongs to another request.
+            extraRequestResponses: ['{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"stale"}]}}'],
+        );
+        $server->initialize();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Invalid MCP JSON-RPC response.');
+        $server->callTool('my_tool', []);
+    }
+
+    public function testJsonRpcErrorWithoutDetailsThrowsException(): void
+    {
+        $server = new McpServer(transport: $this->createTransport(requestResponses: ['{"jsonrpc":"2.0","id":1,"error":{}}']));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('MCP JSON-RPC error 0: unknown error');
+        $server->initialize();
+    }
+
+    // -----------------------------------------------------------------------
+    // Failed initialization tests
+    // -----------------------------------------------------------------------
+
+    public function testFailedDiscoveryClosesTheSessionAndStartsAfresh(): void
+    {
+        $capturedRequests = [];
+        $transport = $this->createTransport(
+            requestResponses: [
+                // First attempt: the second tools/list page fails
+                $this->initResponses()[0],
+                $this->jsonRpcResult([
+                    'tools' => [['name' => 'tool_a', 'description' => 'A', 'inputSchema' => []]],
+                    'nextCursor' => 'cursor-page-2',
+                ]),
+                new RuntimeException('MCP HTTP error (500 Internal Server Error)'),
+                // Second attempt
+                ...$this->initResponses([['name' => 'tool_b', 'description' => 'B', 'inputSchema' => []]]),
+            ],
+            notifyCount: 2,
+            capturedRequests: $capturedRequests,
+        );
+        $transport->expects($this->once())->method('close');
+        $server = new McpServer(transport: $transport);
+
+        try {
+            $server->initialize();
+            $this->fail('The failed discovery must be reported.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('MCP HTTP error (500 Internal Server Error)', $exception->getMessage());
+        }
+        $this->assertSame([], $server->getServerCapabilities());
+        $this->assertSame([], $server->getServerInfo());
+
+        $this->assertFalse($server->has('tool_a'));
+        $this->assertTrue($server->has('tool_b'));
+        $this->assertSame(1, $server->count());
+        $this->assertCount(5, $capturedRequests);
+        $retry = json_decode($capturedRequests[3], true);
+        $this->assertSame('initialize', $retry['method']);
+        $this->assertSame(1, $retry['id']);
+    }
+
+    public function testFailedNotificationClosesTheSession(): void
+    {
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects($this->once())->method('request')
+            ->willReturn('{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"TestServer"}}}');
+        $transport->expects($this->once())->method('notify')
+            ->willThrowException(new RuntimeException('MCP notification failed (500 Internal Server Error)'));
+        $transport->expects($this->once())->method('close');
+        $server = new McpServer(transport: $transport);
+
+        try {
+            $server->initialize();
+            $this->fail('The failed notification must be reported.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('MCP notification failed (500 Internal Server Error)', $exception->getMessage());
+        }
+        $this->assertSame([], $server->getServerInfo());
+    }
+
+    public function testCleanupFailureDoesNotMaskTheInitializationFailure(): void
+    {
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->method('request')->willThrowException(new RuntimeException('MCP HTTP error (500 Internal Server Error)'));
+        $transport->expects($this->once())->method('close')
+            ->willThrowException(new RuntimeException('MCP shutdown failed (500 Internal Server Error)'));
+        $server = new McpServer(transport: $transport);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('MCP HTTP error (500 Internal Server Error)');
+        $server->initialize();
+    }
+
+    public function testFailedInitializationDropsTheHttpSession(): void
+    {
+        $methods = [];
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(3))->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request) use (&$methods): Response {
+                $methods[] = $request->getMethod();
+
+                return match (count($methods)) {
+                    1 => new Response(
+                        '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26"}}',
+                        headers: ['Content-Type' => 'application/json', 'Mcp-Session-Id' => 'half-open'],
+                    ),
+                    2 => new Response('', 500),
+                    default => (function () use ($request): Response {
+                        $this->assertSame('half-open', $request->getHeaderLine('Mcp-Session-Id'));
+
+                        return new Response('', 204);
+                    })(),
+                };
+            },
+        );
+        $server = new McpServer(new HttpStreamable('https://mcp.example.com/mcp', $client));
+
+        try {
+            $server->initialize();
+            $this->fail('The failed notification must be reported.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('MCP HTTP error (500', $exception->getMessage());
+        }
+        $this->assertSame(['POST', 'POST', 'DELETE'], $methods);
+        $this->assertNull($server->getSessionId());
     }
 
     // -----------------------------------------------------------------------
