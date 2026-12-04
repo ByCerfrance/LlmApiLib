@@ -53,6 +53,14 @@ readonly class MistralChatBuilder implements BuilderInterface
             throw new InvalidArgumentException('Maximum tokens must be a positive integer.');
         }
 
+        if (isset($payload['seed'])) {
+            if (isset($payload['random_seed'])) {
+                throw new InvalidArgumentException('Specify only one seed option.');
+            }
+            $payload['random_seed'] = $payload['seed'];
+            unset($payload['seed']);
+        }
+
         if (isset($payload['service_tier'])) {
             unset($payload['service_tier']);
             $this->logger?->warning(
@@ -79,7 +87,23 @@ readonly class MistralChatBuilder implements BuilderInterface
         }
 
         foreach ($payload['messages'] ?? [] as $index => $message) {
-            if (!is_array($message) || !is_array($message['tool_calls'] ?? null)) {
+            if (!is_array($message)) {
+                continue;
+            }
+
+            foreach (is_array($message['content'] ?? null) ? $message['content'] : [] as $position => $part) {
+                if (!is_array($part) || ($part['type'] ?? null) !== 'document_url') {
+                    continue;
+                }
+                $document = $part['document_url'] ?? null;
+
+                // Mistral expects the document URL as a string, not as an object with a detail.
+                if (is_array($document) && is_string($document['url'] ?? null)) {
+                    $payload['messages'][$index]['content'][$position]['document_url'] = $document['url'];
+                }
+            }
+
+            if (!is_array($message['tool_calls'] ?? null)) {
                 continue;
             }
             $reasoning = [];
