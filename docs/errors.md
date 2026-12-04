@@ -86,6 +86,38 @@ With OpenAI-compatible providers, the signal is a `message.refusal`, a streamed 
 
 On that exception, `getFinishReason()` returns `FinishReason::CONTENT_FILTER`, or `RECITATION` when the provider reports it, and `getProviderReason()` keeps the provider's own finish code. `getReportedUsage()` includes any reported tokens, even when they arrive in a final usage-only stream chunk. The refusal text itself is discarded.
 
+## Chat: recover what happened before a failure
+
+A chat with tools runs several provider turns. When it fails after at least one of them completed, the exception implements `Chat\InterruptedChatInterface` and carries what already happened:
+
+| Method | Returns |
+| --- | --- |
+| `getTurns()` | The provider turns completed, and paid for, before the failure |
+| `getConversation()` | The history reached, including the results of the tools that completed |
+
+```php
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatInterface;
+use ByCerfrance\LlmApiLib\Provider\ProviderException;
+
+try {
+    $response = $chat->chat($request);
+} catch (ProviderException $failure) {
+    if ($failure instanceof InterruptedChatInterface && $failure->isTransient()) {
+        // Later, continue from where the provider failed: completed tools are not run again.
+        $response = $chat->chat($request->withConversation($failure->getConversation()));
+    }
+}
+```
+
+Two exceptions implement it, so existing `catch` blocks keep working:
+
+| Exception | Raised when | Also is |
+| --- | --- | --- |
+| `Chat\InterruptedProviderException` | The provider fails on a later turn | A `ProviderException`, with the kind and metadata of the original failure |
+| `Chat\InterruptedChatException` | A tool fails under `ToolErrorPolicy::STOP`, the tool iteration limit is reached, or tools are requested but not enabled | A `RuntimeException` |
+
+After a provider failure the conversation can be sent again as is. After a tool failure, the last assistant message still has invocations without a result: add the missing results before sending it again. A provider failure on the first turn has nothing to carry and stays a plain `ProviderException`.
+
 ## Images: catch the failure
 
 A standalone image is either complete or an exception: an interrupted generation may hold a partial image, so it is never returned as a success.

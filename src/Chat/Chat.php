@@ -14,6 +14,7 @@ use ByCerfrance\LlmApiLib\Normalization\PromptNormalizerInterface;
 use ByCerfrance\LlmApiLib\Normalization\ResponseNormalizerInterface;
 use ByCerfrance\LlmApiLib\Provider\ChatProviderInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
+use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Tool\InvocationRegistry;
 use ByCerfrance\LlmApiLib\Tool\InvocationRegistryInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolCollectionInterface;
@@ -77,19 +78,28 @@ readonly class Chat implements ChatInterface
         $registry = $this->createRegistry($resolved);
         $turns = [];
         for ($round = 0; ; $round++) {
-            $result = $this->provider->complete(new ProviderChatRequest($this->model, $this->promptNormalizer->normalize($resolved)));
+            try {
+                $result = $this->provider->complete(new ProviderChatRequest($this->model, $this->promptNormalizer->normalize($resolved)));
+            } catch (ProviderException $failure) {
+                throw $turns === [] ? $failure : new InterruptedProviderException($failure, $turns, $resolved->getConversation());
+            }
             $turns[] = $result;
             $conversation = $resolved->getConversation()->withNewMessage($result->getMessage());
 
             if ($result->getToolCalls() === []) {
                 return $this->responseNormalizer->normalize(new ChatResponse($conversation, $result, $turns, $request));
             }
-            $tools = $this->getExecutableTools($resolved, $round);
 
-            foreach ($result->getToolCalls() as $call) {
-                $conversation = $conversation->withNewMessage(
-                    $this->toolExecutor->execute($call, $tools, $registry, $resolved->getToolErrorPolicy()),
-                );
+            try {
+                $tools = $this->getExecutableTools($resolved, $round);
+
+                foreach ($result->getToolCalls() as $call) {
+                    $conversation = $conversation->withNewMessage(
+                        $this->toolExecutor->execute($call, $tools, $registry, $resolved->getToolErrorPolicy()),
+                    );
+                }
+            } catch (RuntimeException $failure) {
+                throw new InterruptedChatException($failure->getMessage(), $turns, $conversation, $failure->getPrevious());
             }
             $resolved = $this->continueAfterTools($resolved, $conversation);
         }
