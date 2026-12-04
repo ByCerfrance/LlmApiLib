@@ -10,6 +10,7 @@ use ByCerfrance\LlmApiLib\Provider\ChatResultInterface;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use Override;
 use Psr\Http\Message\UriInterface;
+use RuntimeException;
 use SensitiveParameter;
 
 readonly class Mistral extends AbstractOpenAiCompatible
@@ -38,6 +39,16 @@ readonly class Mistral extends AbstractOpenAiCompatible
     #[Override]
     protected function parseResult(#[SensitiveParameter] array $data, ?string $requestId): ChatResultInterface
     {
+        $finishReason = $data['choices'][0]['finish_reason'] ?? null;
+
+        if ($finishReason === 'error') {
+            throw new RuntimeException('Mistral reported a generation error.');
+        }
+
+        if ($finishReason === 'model_length') {
+            // The context length was reached: a truncation, like the output limit.
+            $data['choices'][0]['finish_reason'] = 'length';
+        }
         $message = $data['choices'][0]['message'] ?? null;
 
         if (is_array($message) && is_array($message['content'] ?? null)) {

@@ -18,6 +18,8 @@ use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
 use ByCerfrance\LlmApiLib\Chat\ToolChoice;
+use ByCerfrance\LlmApiLib\Content\ArrayContent;
+use ByCerfrance\LlmApiLib\Content\DocumentUrlContent;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Model;
@@ -28,6 +30,7 @@ use ByCerfrance\LlmApiLib\Payload\ChatPayload;
 use ByCerfrance\LlmApiLib\Payload\ModelChatBuilder;
 use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
+use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\Mistral\Mistral;
 use ByCerfrance\LlmApiLib\Provider\Mistral\MistralChatBuilder;
@@ -92,6 +95,8 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(ToolCollection::class)]
 #[UsesClass(ToolResult::class)]
 #[UsesClass(ToolSchema::class)]
+#[UsesClass(ArrayContent::class)]
+#[UsesClass(DocumentUrlContent::class)]
 class MistralTest extends OpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client): AbstractOpenAiCompatible
@@ -148,6 +153,7 @@ class MistralTest extends OpenAiCompatibleTestCase
         yield 'reasoning degradation' => [['reasoning_effort' => 'medium']];
         yield 'duplicate maximum' => [['max_completion_tokens' => 20, 'max_tokens' => 10]];
         yield 'invalid native maximum' => [['max_tokens' => -1]];
+        yield 'duplicate seed' => [['seed' => 7, 'random_seed' => 8]];
     }
 
     #[DataProvider('incompatibleOptions')]
@@ -157,6 +163,69 @@ class MistralTest extends OpenAiCompatibleTestCase
         $client->expects($this->never())->method('sendRequest');
         $this->expectException(InvalidArgumentException::class);
         (new Chat(new Mistral('key', $client, extraBody: $options), new Model('model')))->chat('Hi');
+    }
+
+    public function testSeedIsSentAsRandomSeed(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request): ResponseInterface {
+                $body = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
+                $this->assertSame(7, $body['random_seed']);
+                $this->assertArrayNotHasKey('seed', $body);
+
+                return $this->response();
+            },
+        );
+        (new Chat(new Mistral('key', $client), new Model('model')))->chat(new ChatRequest(new Conversation(['Hi']), seed: 7));
+    }
+
+    public function testDocumentUrlIsSentAsAString(): void
+    {
+        $url = 'data:application/pdf;base64,JVBERi0=';
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request) use ($url): ResponseInterface {
+                $body = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
+                $this->assertSame([
+                    ['type' => 'text', 'text' => 'Summarize.'],
+                    ['type' => 'document_url', 'document_url' => $url, 'document_name' => 'x.pdf'],
+                ], $body['messages'][0]['content']);
+
+                return $this->response();
+            },
+        );
+        $content = new ArrayContent('Summarize.', new DocumentUrlContent($url, name: 'x.pdf', detail: 'high'));
+        (new Chat(new Mistral('key', $client), new Model('model')))->chat(new ChatRequest(new Conversation([new UserMessage($content)])));
+    }
+
+    public function testModelLengthIsReportedAsLength(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(
+            '{"choices":[{"message":{"role":"assistant","content":"Partial"},"finish_reason":"model_length"}]}'
+        ));
+
+        $response = (new Chat(new Mistral('key', $client), new Model('model')))->chat('Hi');
+
+        $this->assertSame('Partial', $response->getText());
+        $this->assertSame(FinishReason::LENGTH, $response->getResult()->getFinishReason());
+    }
+
+    public function testGenerationErrorIsAnInvalidResponse(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(
+            '{"choices":[{"message":{"role":"assistant","content":"Partial"},"finish_reason":"error"}]}'
+        ));
+
+        try {
+            (new Chat(new Mistral('key', $client), new Model('model')))->chat('Hi');
+            $this->fail('Expected a provider failure.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertSame('Mistral reported a generation error.', $failure->getMessage());
+        }
     }
 
     public function testServiceTierIsOmittedAndReported(): void
