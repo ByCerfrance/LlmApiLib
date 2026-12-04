@@ -22,9 +22,16 @@ class CurlStreamingResponse implements StreamingResponseInterface
     private bool $done = false;
     private bool $closed = false;
     private ?int $error = null;
+    /** Time spent waiting since the last received bytes, in milliseconds. */
+    private float $idleMs = 0.0;
+    private bool $received = false;
 
-    public function __construct(RequestInterface $request, int $timeoutMs, int $connectTimeoutMs)
-    {
+    public function __construct(
+        RequestInterface $request,
+        private readonly int $idleTimeoutMs,
+        int $connectTimeoutMs,
+        ?int $totalTimeoutMs = null,
+    ) {
         $this->handle = curl_init((string) $request->getUri());
         $this->multi = curl_multi_init();
         $headers = [];
@@ -36,16 +43,19 @@ class CurlStreamingResponse implements StreamingResponseInterface
         }
         curl_setopt_array($this->handle, [
             CURLOPT_CUSTOMREQUEST => $request->getMethod(), CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_POSTFIELDS => (string) $request->getBody(), CURLOPT_TIMEOUT_MS => $timeoutMs,
+            CURLOPT_POSTFIELDS => (string) $request->getBody(), CURLOPT_TIMEOUT_MS => $totalTimeoutMs ?? 0,
             CURLOPT_CONNECTTIMEOUT_MS => $connectTimeoutMs, CURLOPT_FOLLOWLOCATION => false,
             // Keep a proxy's "200 Connection established" block out of the callbacks: it is not the response.
             CURLOPT_SUPPRESS_CONNECT_HEADERS => true,
             CURLOPT_WRITEFUNCTION => function (CurlHandle $handle, string $bytes): int {
+                $this->received = true;
                 $this->queue[] = $bytes;
 
                 return strlen($bytes);
             },
             CURLOPT_HEADERFUNCTION => function (CurlHandle $handle, string $line): int {
+                $this->received = true;
+
                 if (preg_match('~^HTTP/\S+\s+(\d+)~', $line, $match)) {
                     $this->status = (int) $match[1];
                     $this->headers = [];
@@ -110,6 +120,7 @@ class CurlStreamingResponse implements StreamingResponseInterface
 
     private function pump(): void
     {
+        $this->received = false;
         $code = curl_multi_exec($this->multi, $running);
 
         if ($code !== CURLM_OK) {
@@ -122,8 +133,23 @@ class CurlStreamingResponse implements StreamingResponseInterface
             }
         }
 
-        if (!$this->done && $this->queue === [] && curl_multi_select($this->multi, 0.1) === -1) {
+        if ($this->received) {
+            $this->idleMs = 0.0;
+        }
+
+        if ($this->done || $this->queue !== []) {
+            return;
+        }
+        // Only the time spent waiting for the network counts: a slow consumer does not make the stream idle.
+        $waitingSince = hrtime(true);
+
+        if (curl_multi_select($this->multi, 0.1) === -1) {
             usleep(1000);
+        }
+        $this->idleMs += (hrtime(true) - $waitingSince) / 1e6;
+
+        if ($this->idleMs >= $this->idleTimeoutMs) {
+            throw new RuntimeException('Streaming transport received no data within the idle timeout.');
         }
     }
 
