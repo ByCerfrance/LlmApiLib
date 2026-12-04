@@ -14,6 +14,7 @@ namespace ByCerfrance\LlmApiLib\Chat;
 enum ReasoningEffort: string
 {
     case NONE = 'none';
+    case MINIMAL = 'minimal';
     case LOW = 'low';
     case MEDIUM = 'medium';
     case HIGH = 'high';

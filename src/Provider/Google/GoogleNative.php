@@ -107,7 +107,10 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         }
 
         if ($input->getOutputModalities() !== null) {
-            $config['responseModalities'] = array_map(static fn (OutputModality $value): string => $value->value, $input->getOutputModalities());
+            $config['responseModalities'] = array_map(static fn (OutputModality $value): string => match ($value) {
+                OutputModality::TEXT => 'TEXT',
+                OutputModality::IMAGE => 'IMAGE',
+            }, $input->getOutputModalities());
         }
 
         if ($input->getImageConfig() !== null) {

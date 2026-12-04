@@ -6,6 +6,6 @@ namespace ByCerfrance\LlmApiLib\Chat;
 
 enum OutputModality: string
 {
-    case TEXT = 'TEXT';
-    case IMAGE = 'IMAGE';
+    case TEXT = 'text';
+    case IMAGE = 'image';
 }

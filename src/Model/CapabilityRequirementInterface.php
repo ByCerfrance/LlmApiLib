@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Model;
 
-interface CapabilityRequirement
+interface CapabilityRequirementInterface
 {
     /**
      * Required LLM capabilities.

@@ -6,11 +6,11 @@ namespace ByCerfrance\LlmApiLib\Chat;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\ConversationInterface;
 use ByCerfrance\LlmApiLib\Chat\ResponseFormat\ResponseFormatInterface;
-use ByCerfrance\LlmApiLib\Model\CapabilityRequirement;
+use ByCerfrance\LlmApiLib\Model\CapabilityRequirementInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolCollectionInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolErrorPolicy;
 
-interface ChatRequestInterface extends CapabilityRequirement
+interface ChatRequestInterface extends CapabilityRequirementInterface
 {
     /** @return ConversationInterface Immutable input history. */
     public function getConversation(): ConversationInterface;

@@ -63,7 +63,8 @@ Namespaces follow responsibilities, and each provider has its own namespace (see
 | `Completion\Message\*` | `Chat\Conversation\Message\*` |
 | `Completion\Content\*` | `Content\*` |
 | `Completion\Tool\*` | `Tool\*` |
-| `Completion\ResponseFormat\*` | `Chat\ResponseFormat\*` |
+| `Completion\ResponseFormat\*` | `Chat\ResponseFormat\*`; `TextFormat` is renamed `TextResponseFormat` |
+| `Model\CapabilityRequirement` | `Model\CapabilityRequirementInterface` |
 | `Completion\FinishReason`, `ReasoningEffort`, `ServiceTier`, `ToolChoice` | `Chat\FinishReason`, `Chat\ReasoningEffort`, `Chat\ServiceTier`, `Chat\ToolChoice` |
 | `Guard\GuardException` | `Chat\Guard\GuardException` |
 | `Provider\OpenAi` | `Provider\OpenAi\OpenAi` |
