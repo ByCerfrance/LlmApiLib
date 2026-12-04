@@ -59,7 +59,7 @@ Combining `aspectRatio` with an explicit OpenAI `size` is rejected.
 $generator->generate(new ImageRequest('A lighthouse at dawn', options: ['complexity' => 'low', 'quality' => 'high']));
 ```
 
-**Image count.** OpenAI accepts several images per request (`count`), depending on the model. Gemini returns one image per request: `count` greater than one is rejected rather than silently multiplying calls and costs.
+**Image count.** OpenAI accepts several images per request (`count`), depending on the model. `OpenAiImages` rejects a `count` above 10 before the request. Gemini returns one image per request: `count` greater than one is rejected rather than silently multiplying calls and costs.
 
 **Model constraints.** The Model's `unsupportedParameters` and `parameterValues` apply before the request. For Gemini, use native paths such as `imageConfig.aspectRatio` or `imageConfig.imageSize`.
 
@@ -129,9 +129,9 @@ work with these requests. Input images may increase provider charges.
 For a single edit, returned inline assets can be reused as above. This does **not** replay native conversation
 history or thought signatures; use the conversation workflow below for multi-turn continuation.
 
-**Custom implementations:** `ImageRequestInterface` now requires `getImages(): array`, returning an empty
-list for text-only implementations. Custom providers must process non-empty inputs or explicitly reject
-them. Existing `ImageRequest` positional arguments are unchanged; `images` is the final optional argument.
+**Custom implementations:** `ImageRequestInterface` includes `getImages(): array`, which returns an empty
+list for text-only requests. Custom providers must process non-empty inputs or explicitly reject
+them. `images` is the last, optional argument of `ImageRequest`.
 
 Run [examples/google-image-inputs.php](../examples/google-image-inputs.php) offline for a complete example,
 or opt into its two real calls with `--live`, `GEMINI_API_KEY`, `REFERENCE_IMAGE`, and `REFERENCE_MIME`.

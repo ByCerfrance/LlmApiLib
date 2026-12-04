@@ -16,6 +16,7 @@ use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkResponse;
 use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkTransport;
 use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
 
@@ -79,6 +80,103 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
             $this->assertSame(2000, $failure->getRetryAfterMs());
             $this->assertSame('req-2', $failure->getRequestId());
             $this->assertSame($this->getExpectedId(), $failure->getProviderId());
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    public function testUnsuccessfulStatusKeepsTheErrorCodeAndRejectedParameter(): void
+    {
+        $response = new ChunkResponse(
+            ['{"error":{"message":"x","type":"invalid_request_error",', '"param":"model","code":"model_not_found"}}'],
+            400,
+            ['content-type' => 'application/json', 'mistral-correlation-id' => 'req-3'],
+        );
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+
+        try {
+            $this->events($provider);
+            $this->fail('An unsuccessful status must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_REQUEST, $failure->getKind());
+            $this->assertSame(400, $failure->getCode());
+            $this->assertSame('model_not_found', $failure->getProviderReason());
+            $this->assertSame('model', $failure->getProviderParameter());
+            $this->assertSame('req-3', $failure->getRequestId());
+            $this->assertSame($this->getExpectedId(), $failure->getProviderId());
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    public function testRefusalCodeOnAnUnsuccessfulStatusIsAContentRefusal(): void
+    {
+        $response = new ChunkResponse(['{"error":{"message":"x","type":"invalid_request_error","param":null,"code":"content_policy_violation"}}'], 400);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+
+        try {
+            $this->events($provider);
+            $this->fail('An unsuccessful status must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::CONTENT_REFUSED, $failure->getKind());
+            $this->assertSame('content_policy_violation', $failure->getProviderReason());
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function requestIdHeaders(): iterable
+    {
+        yield 'OpenAI' => ['x-request-id'];
+        yield 'plain header' => ['request-id'];
+        yield 'Mistral' => ['mistral-correlation-id'];
+        yield 'OVH' => ['x-kong-request-id'];
+    }
+
+    #[DataProvider('requestIdHeaders')]
+    public function testRequestIdIsReadFromTheHeaderOfEachProvider(string $header): void
+    {
+        $headers = ['content-type' => 'text/event-stream', $header => 'req-4'];
+        $completed = new ChunkResponse([$this->delta(['content' => 'Hello'], 'stop'), "data: [DONE]\n\n"], headers: $headers);
+        $interrupted = new ChunkResponse([$this->delta(['content' => 'Hello'], 'stop')], headers: $headers);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$completed, $interrupted]));
+
+        $events = $this->events($provider);
+        $this->assertSame('req-4', end($events)->result->getRequestId());
+
+        try {
+            $this->events($provider);
+            $this->fail('A stream without its terminal marker must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::TRANSPORT, $failure->getKind());
+            $this->assertSame('req-4', $failure->getRequestId());
+        }
+    }
+
+    /** @return iterable<string, array{string, array<string, string>, FailureKind}> */
+    public static function failedStreams(): iterable
+    {
+        yield 'not an event stream' => ['{}', ['content-type' => 'application/json'], FailureKind::INVALID_RESPONSE];
+        yield 'error event' => ["data: {\"error\":{\"message\":\"x\"}}\n\n", ['content-type' => 'text/event-stream'], FailureKind::INVALID_RESPONSE];
+        yield 'malformed event' => ["data: {\n\n", ['content-type' => 'text/event-stream'], FailureKind::INVALID_RESPONSE];
+        yield 'invalid completed turn' => [
+            "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",
+            ['content-type' => 'text/event-stream'],
+            FailureKind::INVALID_RESPONSE,
+        ];
+    }
+
+    /** @param array<string, string> $headers */
+    #[DataProvider('failedStreams')]
+    public function testFailedStreamKeepsTheRequestId(string $body, array $headers, FailureKind $kind): void
+    {
+        $response = new ChunkResponse([$body], headers: [...$headers, 'x-request-id' => 'req-5']);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+
+        try {
+            $this->events($provider);
+            $this->fail('An invalid stream must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame($kind, $failure->getKind());
+            $this->assertSame('req-5', $failure->getRequestId());
             $this->assertTrue($response->closed);
         }
     }

@@ -57,9 +57,9 @@ The adapter expects a parsed, reference-resolved specification. `baseUrl` overri
 
 ## Understand the mapping
 
-- Tool names come from operation IDs. Operations without an operationId are skipped.
+- Tool names come from operation IDs. Operation IDs are exposed with characters other than letters, digits, `_` and `-` replaced by `_`. Operations without an operationId are skipped.
 - Path arguments fill URL placeholders; query and header arguments go to their corresponding locations.
-- Remaining arguments become a JSON body for POST, PUT and PATCH.
+- For POST, PUT and PATCH, the properties declared by the JSON request body schema are sent as the JSON body. Arguments the operation does not declare are rejected, unless the body schema allows additional properties or declares no properties at all: the remaining arguments are then sent in the body. An operation without a JSON request body sends no body.
 - The HTTP response body becomes the tool result. HTTP errors raise an exception, handled according to the ChatRequest tool error policy.
 
 This is an operation-to-tool adapter, not a complete implementation of every OpenAPI serialization or authentication scheme. Configure your required headers explicitly and check the generated schema for your API's operations.
@@ -76,6 +76,6 @@ echo $body . PHP_EOL;
 
 This helps separate REST integration problems from model/tool selection. Direct calls do not run Chat's JSON Schema argument validator.
 
-There is no standalone offline OpenAPI script. Deterministic integration coverage is in [ToolsChatTest](../tests/Chat/ToolsChatTest.php); [examples/tools.php](../examples/tools.php) demonstrates the same Chat tool loop without a REST server.
+There is no standalone offline OpenAPI script. Deterministic integration coverage is in [OpenApiChatTest](../tests/OpenApi/OpenApiChatTest.php); [examples/tools.php](../examples/tools.php) demonstrates the same Chat tool loop without a REST server.
 
 Related: [Tools](tools.md), [MCP](mcp.md), [Providers](providers.md).

@@ -10,9 +10,12 @@ trait FileContentTrait
 {
     private static function fileToBase64(string $path, ?string &$mimeType = null): string
     {
-        // Open the temp file for reading
-        if (false === ($in = fopen($path, 'rb'))) {
-            throw new RuntimeException(sprintf('Unable to open temp file "%s" for reading', $path));
+        // Local regular files only: a stream wrapper (http://, php://, data://, phar://...) never resolves.
+        $local = realpath($path);
+
+        if ($local === false || !is_file($local) || !is_readable($local) || false === ($in = @fopen($local, 'rb'))) {
+            // The path is kept out of the message.
+            throw new RuntimeException('Expected a readable local file.');
         }
 
         try {

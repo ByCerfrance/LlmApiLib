@@ -14,6 +14,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardException;
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Observation\ExecutionEvent;
@@ -59,6 +60,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(UsageObserver::class)]
 #[CoversClass(ObservedProvider::class)]
 #[CoversClass(ChatUsage::class)]
+#[UsesClass(InterruptedChatException::class)]
 #[UsesClass(ExecutionEvent::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(ChatResult::class)]
@@ -99,6 +101,39 @@ class AccountingTest extends TestCase
     {
         $this->expectException(InvalidArgumentException::class);
         new UsageComposite(new UsageRecord('same', [new Measurement('total', 'token', 1)]), new UsageRecord('same', [new Measurement('total', 'token', 2)]));
+    }
+
+    public function testUnknownAndZeroAreDifferentConsumptionsForOneIdentity(): void
+    {
+        $unknown = new UsageRecord('same', [new Measurement('total', 'token', null)], 'provider', 'model');
+        $zero = new UsageRecord('same', [new Measurement('total', 'token', 0)], 'provider', 'model');
+        $this->assertFalse($unknown->equals($zero));
+        $this->assertFalse($zero->equals(new UsageRecord('same', [new Measurement('total', 'token', 0)], 'provider')));
+        $collector = new UsageCollector();
+        $collector->add($unknown);
+
+        try {
+            $collector->add($zero);
+            $this->fail('An unknown value is not zero.');
+        } catch (InvalidArgumentException $failure) {
+            $this->assertSame('A usage identity cannot describe different consumption.', $failure->getMessage());
+        }
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('A usage identity cannot describe different consumption.');
+        new UsageComposite($unknown, $zero);
+    }
+
+    public function testIdenticalRecordsShareOneIdentity(): void
+    {
+        $record = new UsageRecord('same', [new Measurement('total', 'token', null), new Measurement('input', 'token', 3)], 'provider', 'model');
+        $copy = new UsageRecord('same', [new Measurement('total', 'token', null), new Measurement('input', 'token', 3)], 'provider', 'model');
+        $this->assertTrue($record->equals($copy));
+        $collector = new UsageCollector();
+        $collector->add($record);
+        $collector->add($copy);
+        $this->assertSame(1, $collector->snapshot()->recordCount);
+        $this->assertCount(1, (new UsageComposite($record, $copy))->getRecords());
+        $this->assertSame(3, $collector->getDetails()?->snapshot()->get('input', 'token')->getValue());
     }
 
     public function testUnknownMetricsRetainKnownSubtotalsAndSeparateUnits(): void
@@ -238,6 +273,22 @@ class AccountingTest extends TestCase
             $this->fail('Expected rejection.');
         } catch (GuardException) {
             $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
+        }
+    }
+
+    public function testTurnsCompletedBeforeAnInterruptionAreStillCounted(): void
+    {
+        $chat = $this->createMock(ChatInterface::class);
+        $chat->expects($this->once())->method('chat')
+            ->willThrowException(new InterruptedChatException('Tool failed.', [$this->chatResult(), $this->chatResult()], new Conversation()));
+        $collector = new UsageCollector();
+
+        try {
+            (new ChatUsage($chat, $collector))->chat('Hi');
+            $this->fail('Expected the interruption to propagate.');
+        } catch (InterruptedChatException) {
+            $this->assertSame(2, $collector->snapshot()->recordCount);
+            $this->assertSame(30, $collector->snapshot()->get('total', 'token')->getValue());
         }
     }
 

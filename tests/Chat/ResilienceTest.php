@@ -8,6 +8,7 @@ use Berlioz\Http\Message\Response;
 use ByCerfrance\LlmApiLib\Chat\Chat;
 use ByCerfrance\LlmApiLib\Chat\ChatRequest;
 use ByCerfrance\LlmApiLib\Chat\ChatResponse;
+use ByCerfrance\LlmApiLib\Chat\ChatResponseInterface;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
@@ -41,7 +42,9 @@ use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
+use Error;
 use InvalidArgumentException;
+use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -261,6 +264,36 @@ class ResilienceTest extends TestCase
         $this->assertSame('first', $response->getResult()->getProviderId());
         $this->assertCount(2, $first->requests);
         $this->assertCount(1, $second->requests);
+    }
+
+    public function testGuardThrowingAnyExceptionRejectsTheResponse(): void
+    {
+        $guard = static function (ChatResponseInterface $response): void {
+            json_decode((string) $response->getText(), flags: JSON_THROW_ON_ERROR);
+        };
+        $provider = new ScriptedChatProvider([ScriptedChatProvider::answer('not json'), ScriptedChatProvider::answer('{"ok":true}')]);
+        $guarded = new GuardChat(new Chat($provider, new Model('model')), $guard);
+        $result = (new RetryChat($guarded, new RetryPolicy(initialDelayMs: 0), retryOnGuard: true))->chat('Hi');
+        $this->assertSame('{"ok":true}', $result->getText());
+        $this->assertCount(2, $provider->requests);
+
+        try {
+            (new GuardChat(new Chat(new ScriptedChatProvider([ScriptedChatProvider::answer('not json')]), new Model('model')), $guard))->chat('Hi');
+            $this->fail('A guard throwing a JsonException must reject the response.');
+        } catch (GuardException $failure) {
+            $this->assertSame('not json', $failure->getResponse()->getText());
+            $this->assertInstanceOf(JsonException::class, $failure->getPrevious());
+        }
+    }
+
+    public function testGuardErrorsAreNotRejections(): void
+    {
+        $chat = new GuardChat(new Chat(new ScriptedChatProvider([ScriptedChatProvider::answer()]), new Model('model')), static function (): void {
+            throw new Error('Programming error');
+        });
+        $this->expectException(Error::class);
+        $this->expectExceptionMessage('Programming error');
+        $chat->chat('Hi');
     }
 
     public function testGuardRejectionsAreNotRetriedByDefault(): void

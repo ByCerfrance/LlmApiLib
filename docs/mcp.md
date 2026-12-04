@@ -50,6 +50,8 @@ try {
 
 Initialization negotiates the protocol and discovers tools. It also happens lazily on first tool access; the explicit call above makes the lifecycle easier to see. The model decides which tools to request unless you configure tool choice.
 
+Providers only accept tool names made of letters, digits, `_` and `-`, so each tool is exposed with any other character replaced by `_` and its name truncated to 64 characters (`files.read` becomes `files_read`), while the server is still called with the original name; discovery fails if two tools end up with the same exposed name.
+
 Expected output depends on your server: a tool count, possibly notifications, and a final answer. For a deterministic example, `php examples/mcp-sse.php` prints **Double: 42** using offline fixtures ([script](../examples/mcp-sse.php)).
 
 ## JSON and SSE
@@ -57,6 +59,8 @@ Expected output depends on your server: a tool count, possibly notifications, an
 With a streaming transport, HttpStreamable accepts either application/json or text/event-stream. SSE events carry complete JSON-RPC messages. Notifications are delivered to the callback; the response with the matching request ID completes the call. These messages are not concatenated into one result.
 
 The progressive path supports negotiated versions 2025-03-26 and 2025-06-18. It includes the negotiated protocol version and any session ID on subsequent requests. Notifications and shutdown use the supplied PSR-18 client. Without a streaming transport, the existing JSON-only path remains available.
+
+`CurlStreamingTransport` is the transport used for chat streaming. Its `timeoutMs` limits each MCP request as a whole, and it does not reuse the proxy or TLS configuration of the PSR-18 client: see [Configure the streaming transport](streaming.md#configure-the-streaming-transport).
 
 ## Filter the exposed tools
 

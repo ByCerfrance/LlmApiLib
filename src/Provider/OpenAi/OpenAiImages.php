@@ -91,7 +91,8 @@ readonly class OpenAiImages implements ImageProviderInterface
         }
 
         foreach ($request->model->getUnsupportedParameters() as $field) {
-            if (array_key_exists($field, $body)) {
+            // The image count is always sent and is not a sampling parameter, although a non-tunable model lists "n".
+            if ($field !== 'n' && array_key_exists($field, $body)) {
                 throw new InvalidArgumentException(sprintf('Image parameter "%s" is unsupported by this model.', $field));
             }
         }

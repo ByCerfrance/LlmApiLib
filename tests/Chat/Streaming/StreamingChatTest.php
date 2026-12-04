@@ -6,6 +6,7 @@ namespace ByCerfrance\LlmApiLib\Tests\Chat\Streaming;
 
 use ByCerfrance\LlmApiLib\Chat\ChatRequest;
 use ByCerfrance\LlmApiLib\Chat\ChatResponse;
+use ByCerfrance\LlmApiLib\Chat\ChatResponseInterface;
 use ByCerfrance\LlmApiLib\Chat\ChatUsage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
@@ -14,6 +15,8 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardChat;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardException;
 use ByCerfrance\LlmApiLib\Chat\Guard\StreamingGuardChat;
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
+use ByCerfrance\LlmApiLib\Chat\InterruptedProviderException;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEvent;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatStream;
@@ -51,6 +54,7 @@ use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
 use ByCerfrance\LlmApiLib\Usage\UsageSnapshot;
 use ByCerfrance\LlmApiLib\Usage\UsageTotal;
+use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -63,6 +67,9 @@ use RuntimeException;
 #[CoversClass(StreamControl::class)]
 #[CoversClass(RetryStreamingProvider::class)]
 #[CoversClass(StreamingChatUsage::class)]
+#[CoversClass(InterruptedChatException::class)]
+#[CoversClass(InterruptedProviderException::class)]
+#[UsesClass(FailureKind::class)]
 #[CoversClass(StreamingGuardChat::class)]
 #[UsesClass(ChatRequest::class)]
 #[UsesClass(ReasoningEffort::class)]
@@ -146,6 +153,61 @@ class StreamingChatTest extends TestCase
         $this->assertSame('call', $events[1]->toolResult->getToolCallId());
         $this->assertCount(4, $events[3]->response->toConversation());
         $this->assertCount(2, $events[3]->response->getTurns());
+    }
+
+    public function testToolFailureCarriesTheStreamedTurnAndIsCounted(): void
+    {
+        $turn = ScriptedChatProvider::toolTurn(new ToolCall('call', 'work', []));
+        $provider = new ScriptedStreamingProvider([ScriptedStreamingProvider::turn($turn)]);
+        $tool = new Tool('work', 'Work', [], static fn (): never => throw new RuntimeException('Database is down.'));
+        $collector = new UsageCollector();
+        $chat = new StreamingChatUsage(new StreamingChat($provider, new Model('model')), $collector);
+        $types = [];
+
+        try {
+            foreach ($chat->stream(new ChatRequest(new Conversation(['Work']), tools: new ToolCollection($tool))) as $event) {
+                $types[] = $event->type;
+            }
+            $this->fail('A failing tool must stop the stream.');
+        } catch (InterruptedChatException $exception) {
+            $this->assertSame(['tool.started'], $types);
+            $this->assertSame('Tool "work" failed (execution_failed).', $exception->getMessage());
+            $this->assertSame([$turn], $exception->getTurns());
+            $this->assertCount(2, $exception->getConversation());
+            $this->assertSame(1, $collector->snapshot()->recordCount);
+        }
+    }
+
+    public function testProviderFailureOnALaterStreamedTurnKeepsTheCompletedTurn(): void
+    {
+        $turn = ScriptedChatProvider::toolTurn(new ToolCall('call', 'work', []));
+        $failure = ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503);
+        $provider = new ScriptedStreamingProvider([ScriptedStreamingProvider::turn($turn), [$failure]]);
+        $tool = new Tool('work', 'Work', [], static fn (): string => 'done');
+
+        try {
+            iterator_to_array((new StreamingChat($provider, new Model('model')))->stream(new ChatRequest(new Conversation(['Work']), tools: new ToolCollection($tool))));
+            $this->fail('The provider failure must surface.');
+        } catch (ProviderException $exception) {
+            $this->assertInstanceOf(InterruptedProviderException::class, $exception);
+            $this->assertSame($failure, $exception->getPrevious());
+            $this->assertSame(FailureKind::UNAVAILABLE, $exception->getKind());
+            $this->assertSame([$turn], $exception->getTurns());
+            $this->assertCount(3, $exception->getConversation());
+        }
+    }
+
+    public function testProviderFailureOnTheFirstStreamedTurnIsLeftUntouched(): void
+    {
+        $failure = ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503);
+        $provider = new ScriptedStreamingProvider([[$failure]]);
+
+        try {
+            iterator_to_array((new StreamingChat($provider, new Model('model')))->stream('Work'));
+            $this->fail('The provider failure must surface.');
+        } catch (ProviderException $exception) {
+            $this->assertSame($failure, $exception);
+        }
     }
 
     public function testToolCallsWithoutToolsAreRejected(): void
@@ -272,6 +334,29 @@ class StreamingChatTest extends TestCase
             $this->assertSame(['text.delta'], $types);
             $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
             $this->assertSame(1, $provider->released);
+        }
+    }
+
+    public function testStreamingGuardThrowingAnyExceptionRejectsTheResponse(): void
+    {
+        $provider = new ScriptedStreamingProvider([
+            ScriptedStreamingProvider::turn(ScriptedChatProvider::answer('not json', usage: new TokenUsage(10, 5, 15)), 'not json'),
+        ]);
+        $collector = new UsageCollector();
+        $chat = new StreamingGuardChat(
+            new StreamingChatUsage(new StreamingChat($provider, new Model('model')), $collector),
+            static function (ChatResponseInterface $response): void {
+                json_decode((string) $response->getText(), flags: JSON_THROW_ON_ERROR);
+            }
+        );
+
+        try {
+            iterator_to_array($chat->stream('Hi'), false);
+            $this->fail('A guard throwing a JsonException must reject the response.');
+        } catch (GuardException $failure) {
+            $this->assertInstanceOf(JsonException::class, $failure->getPrevious());
+            $this->assertSame('not json', $failure->getResponse()->getText());
+            $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
         }
     }
 

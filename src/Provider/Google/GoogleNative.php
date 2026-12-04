@@ -315,7 +315,8 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 previous: $failure,
                 kind: FailureKind::INVALID_RESPONSE,
                 providerId: $this->id,
-                requestId: $response->getHeaderLine('x-request-id') ?: null
+                requestId: $response->getHeaderLine('x-request-id') ?: null,
+                reportedUsage: $this->reportedUsage($data)
             );
         }
     }
@@ -403,7 +404,8 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 previous: $failure,
                 kind: FailureKind::INVALID_RESPONSE,
                 requestId: $requestId,
-                providerId: $this->id
+                providerId: $this->id,
+                reportedUsage: $this->reportedUsage($data)
             );
         }
     }

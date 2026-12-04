@@ -11,6 +11,7 @@ use ByCerfrance\LlmApiLib\Provider\ProviderChatRequestInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
+use ByCerfrance\LlmApiLib\Transport\StreamingResponseInterface;
 use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use JsonException;
 use Override;
@@ -26,6 +27,8 @@ use SensitiveParameter;
  */
 trait StreamingTrait
 {
+    private const int MAX_ERROR_BODY_BYTES = 65536;
+
     private readonly StreamingTransportInterface $streamingTransport;
 
     /** @param array<string, mixed> $extraBody Additional provider-specific root fields. */
@@ -52,19 +55,26 @@ trait StreamingTrait
         $httpRequest = $this->createHttpRequest($request, true)->withHeader('Accept', 'text/event-stream');
         $response = null;
         $closer = null;
+        $requestId = null;
 
         try {
             $response = $this->streamingTransport->open($httpRequest);
             $closer = $control->onClose($response->close(...));
-            $requestId = $response->getHeaderLine('x-request-id') ?: null;
+            $requestId = ProviderException::requestIdFrom($response->getHeaderLine(...));
             $status = $response->getStatusCode();
 
             if ($status < 200 || $status >= 300) {
-                throw ProviderException::fromHttpStatus($this->getId(), $status, $response->getHeaderLine('Retry-After'), $response->getHeaderLine('x-request-id'));
+                throw ProviderException::fromHttpError(
+                    $this->getId(),
+                    $status,
+                    $this->readErrorBody($response),
+                    $response->getHeaderLine('Retry-After'),
+                    $requestId ?? '',
+                );
             }
 
             if (!str_starts_with(strtolower($response->getHeaderLine('Content-Type')), 'text/event-stream')) {
-                throw new ProviderException('Expected an SSE response.', kind: FailureKind::INVALID_RESPONSE, providerId: $this->getId());
+                throw new ProviderException('Expected an SSE response.', kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
             }
             $message = ['role' => 'assistant', 'content' => ''];
             $tools = [];
@@ -87,7 +97,7 @@ trait StreamingTrait
                 $data = json_decode($event->data, true, flags: JSON_THROW_ON_ERROR);
 
                 if (!is_array($data) || isset($data['error'])) {
-                    throw new ProviderException('Invalid streamed response.', kind: FailureKind::INVALID_RESPONSE, providerId: $this->getId());
+                    throw new ProviderException('Invalid streamed response.', kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
                 }
                 $model = $data['model'] ?? $model;
                 $tier = $data['service_tier'] ?? $tier;
@@ -189,7 +199,7 @@ trait StreamingTrait
             }
 
             if (!$done || $finish === null) {
-                throw new ProviderException('Stream ended before its terminal marker and finish reason.', kind: FailureKind::TRANSPORT, providerId: $this->getId());
+                throw new ProviderException('Stream ended before its terminal marker and finish reason.', kind: FailureKind::TRANSPORT, requestId: $requestId, providerId: $this->getId());
             }
             ksort($tools);
             $message['tool_calls'] = array_values($tools);
@@ -202,15 +212,15 @@ trait StreamingTrait
             } catch (ProviderException $failure) {
                 throw $failure;
             } catch (RuntimeException $failure) {
-                throw new ProviderException('Invalid completed stream response.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, providerId: $this->getId());
+                throw new ProviderException('Invalid completed stream response.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
             }
             yield new ProviderStreamEvent('turn.completed', result: $result);
         } catch (ProviderException $failure) {
             throw $failure;
         } catch (JsonException $failure) {
-            throw new ProviderException('Malformed SSE payload.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, providerId: $this->getId());
+            throw new ProviderException('Malformed SSE payload.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
         } catch (RuntimeException $failure) {
-            throw new ProviderException('Streaming transport or response failed.', previous: $failure, kind: FailureKind::TRANSPORT, providerId: $this->getId());
+            throw new ProviderException('Streaming transport or response failed.', previous: $failure, kind: FailureKind::TRANSPORT, requestId: $requestId, providerId: $this->getId());
         } finally {
             $response?->close();
 
@@ -245,5 +255,26 @@ trait StreamingTrait
     protected function completeStreamMessage(array $message, array $state): array
     {
         return $message;
+    }
+
+    /** Reads the start of an error body: enough for the error object, without following an endless stream. */
+    private function readErrorBody(StreamingResponseInterface $response): string
+    {
+        $body = '';
+
+        try {
+            foreach ($response->chunks() as $chunk) {
+                $body .= $chunk;
+
+                if (strlen($body) >= self::MAX_ERROR_BODY_BYTES) {
+                    break;
+                }
+            }
+        } catch (RuntimeException) {
+            // The status alone still describes the failure.
+            return '';
+        }
+
+        return substr($body, 0, self::MAX_ERROR_BODY_BYTES);
     }
 }

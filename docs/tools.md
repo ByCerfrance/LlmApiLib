@@ -51,7 +51,7 @@ The expected answer contains **42**. Real model wording and number of turns can 
 3. Chat validates the arguments before running your callback.
 4. Chat appends the invocation and result to history, then requests the final answer.
 
-REQUIRED becomes AUTO after the first tool round so the model can finish. Multiple calls execute sequentially, even if `parallelToolCalls` allows the model to request several at once. `maxToolIterations` limits tool rounds, not individual calls; zero prevents execution.
+REQUIRED becomes AUTO after the first tool round so the model can finish. Multiple calls execute sequentially, even if `parallelToolCalls` allows the model to request several at once. `maxToolIterations` limits tool rounds, not individual calls; zero prevents execution. When the model requests tools beyond that limit, the chat throws a `RuntimeException` instead of returning the last turn.
 
 ## Callback return values
 
@@ -64,7 +64,7 @@ The provider receives the tool result as text:
 | Array or `JsonSerializable` object | Its JSON representation, e.g. `{"total":42}`; objects control the result through `jsonSerialize()` |
 | `stdClass` | A JSON object containing its public properties; `new stdClass()` gives `{}` |
 | Text `ContentInterface` | Its serialized content: strings pass through, absent content (`NullContent`) is empty text, and an `ArrayContent` of text parts is sent as JSON text |
-| `ToolResult` | The supplied result, including its tool call ID |
+| `ToolResult` | Its content is used; the call ID is set by the library |
 
 Media content (`ImageUrlContent`, `DocumentUrlContent`, `InputAudioContent`, alone or inside an `ArrayContent`) is
 rejected: a tool message is text, so the model would receive the encoded bytes instead of the media. Return a
@@ -82,6 +82,8 @@ use ByCerfrance\LlmApiLib\Tool\ToolErrorPolicy;
 
 $request = $request->withToolErrorPolicy(ToolErrorPolicy::RETURN_ERROR);
 ```
+
+With `STOP`, the calls that follow the failing one are not executed and nothing more is sent to the model. The exception is an `InterruptedChatException` carrying the completed turns and the results already obtained: see [Errors and refusals](errors.md#chat-recover-what-happened-before-a-failure).
 
 Invalid schema configuration still stops execution. Tool argument JSON must describe an object. Original JSON preserves nested object/array distinctions during validation.
 

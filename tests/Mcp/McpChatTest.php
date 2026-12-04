@@ -86,4 +86,42 @@ class McpChatTest extends TestCase
         $messages = iterator_to_array($provider->requests[1]->getRequest()->getConversation(), false);
         $this->assertSame('MCP result', (string) $messages[2]->getContent());
     }
+
+    public function testChatCallsRenamedToolWithItsOriginalNameAndArguments(): void
+    {
+        $toolCall = null;
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects($this->once())->method('notify');
+        $transport->expects($this->exactly(3))->method('request')->willReturnCallback(
+            static function (string $body) use (&$toolCall): string {
+                $request = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+                $result = match ($request['method']) {
+                    'initialize' => ['protocolVersion' => '2025-03-26', 'capabilities' => []],
+                    'tools/list' => ['tools' => [['name' => 'files.search', 'inputSchema' => ['type' => 'object', 'properties' => ['filter' => ['type' => 'object']]]]]],
+                    'tools/call' => ['content' => [['type' => 'text', 'text' => 'MCP result']]],
+                };
+
+                if ($request['method'] === 'tools/call') {
+                    $toolCall = $body;
+                }
+
+                return json_encode(['jsonrpc' => '2.0', 'id' => $request['id'], 'result' => $result], JSON_THROW_ON_ERROR);
+            },
+        );
+        $provider = new ScriptedChatProvider([
+            ScriptedChatProvider::toolTurn(ToolCall::fromArray([
+                'id' => 'one',
+                'type' => 'function',
+                'function' => ['name' => 'files_search', 'arguments' => '{"filter":{}}'],
+            ])),
+            ScriptedChatProvider::answer(),
+        ]);
+        (new Chat($provider, new Model('model')))->chat(new ChatRequest(new Conversation(['Search']), tools: new McpServer($transport)));
+
+        $tools = iterator_to_array($provider->requests[0]->getRequest()->getTools(), false);
+        $this->assertSame('files_search', $tools[0]->getName());
+        $this->assertStringContainsString('"params":{"name":"files.search","arguments":{"filter":{}}}', (string) $toolCall);
+        $messages = iterator_to_array($provider->requests[1]->getRequest()->getConversation(), false);
+        $this->assertSame('MCP result', (string) $messages[2]->getContent());
+    }
 }

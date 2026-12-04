@@ -10,12 +10,12 @@ use ByCerfrance\LlmApiLib\Chat\Streaming\ChatStream;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChatInterface;
 use Closure;
+use Exception;
 use Override;
-use RuntimeException;
 
 readonly class StreamingGuardChat implements StreamingChatInterface
 {
-    /** @param Closure(ChatResponseInterface): void $guard */
+    /** @param Closure(ChatResponseInterface): void $guard Any exception it throws rejects the response. */
     public function __construct(private StreamingChatInterface $chat, private Closure $guard)
     {
     }
@@ -38,7 +38,7 @@ readonly class StreamingGuardChat implements StreamingChatInterface
                     if ($event->response !== null) {
                         try {
                             ($this->guard)($event->response);
-                        } catch (RuntimeException $failure) {
+                        } catch (Exception $failure) {
                             throw new GuardException('Streamed response rejected by guard.', $event->response, $failure);
                         }
                     }

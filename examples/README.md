@@ -64,7 +64,7 @@ is required; no credentials or network are used.
 
 ## Provider configuration
 
-All built-in providers accept `apiKey`, a PSR-18 `client`, optional `id`, `extraBody`, and `logger`. Generic additionally takes a full `uri` (string or PSR-7 URI), not a base URL. The model belongs to `Chat`, not the provider:
+The OpenAI-compatible chat providers (`OpenAi`, `Mistral`, `Google`, `Ovh`, `Generic`) accept `apiKey`, a PSR-18 `client`, and optional `id`, `extraBody`, `logger` and `parameterPolicy`. Generic takes a full `uri` (string or PSR-7 URI) as its first argument, not a base URL. `GoogleNative` accepts `apiKey`, `client`, and optional `id` and `generationConfig`. `OpenAiImages` accepts `apiKey`, `client` and an optional `id`. The model belongs to `Chat`, not the provider:
 
 The offline example also accepts a provider name, e.g. `php examples/chat.php mistral`. Available values: `openai` (default), `mistral`, `google`, `ovh`, and `generic`. All use the same local transport fixture.
 
@@ -82,7 +82,7 @@ $chat = new \ByCerfrance\LlmApiLib\Chat\Chat(
 - Mistral maps `max_completion_tokens` to `max_tokens`. Reasoning efforts other than `high`/`none` are rejected rather than silently reduced. Mistral has no service tier: a requested `service_tier` is omitted and logged as a warning. Do not configure both maximum-token spellings.
 - Google uses its OpenAI compatibility endpoint. Unspecified sampling options are omitted; explicit options for models with unknown capabilities are preserved, including those in `extraBody`. Known constraints configured in Model are enforced. Competing `reasoning_effort` and Google thinking level/budget are rejected.
 - Payload builders receive the configured provider and selected Model in BuildContext. Root adaptations use ChatPayload so nested schema fields are preserved.
-- `CompatibleChatTest` covers the production adapters without credentials. Obsolete 1.x provider fixtures have been removed.
+- `OpenAiCompatibleChatTest` covers the shared OpenAI-compatible protocol through `Generic`, without credentials. Each adapter's own test (`OpenAiTest`, `MistralTest`, `GoogleTest`, `OvhTest`, `GenericTest`) extends `OpenAiCompatibleTestCase`, which runs the shared conformance checks. Obsolete 1.x provider fixtures have been removed.
 
 ## Current scope
 
@@ -114,11 +114,11 @@ Run `php examples/usage.php` for immutable cumulative snapshots and a cache-sens
 - UsageCollector retains detail by default. `retainDetails: false` uses compact accumulation with memory proportional to distinct metric/unit pairs and no retained history; snapshots remain immutable. Feed each provider event exactly once in compact mode: it deliberately does not retain an unbounded ID deduplication set. UsageAccumulator accepts leaves only, not aggregates.
 - `ObservedProvider($provider, $observer)` emits provider.started/completed/failed events with a shared attempt ID. Place it **inside RetryProvider** and on each failover route to observe every attempt. Share a UsageObserver/collector across delegated chats to capture their actual provider consumption once.
 - Failed attempts use reported standard `usage` fields when available; unreported metrics are unknown, not zero or an assumed refund. Observing outside retry sees only the overall operation and misses intermediate failures. Successful response totals still describe successful turns only.
-- `ChatUsage($chat, $collector)` tracks returned turns and guard-rejected responses. It cannot see intermediate provider failures or lost partial executions: use ObservedProvider for that. Repeated tracking of the same live turn object is deduplicated. Choose one of these two methods for chat accounting. `ImageUsage` can share the collector with either method for standalone image calls.
+- `ChatUsage($chat, $collector)` tracks returned turns, guard-rejected responses and the turns completed before an interrupted tool loop. It cannot see failed provider attempts: use ObservedProvider for that. Repeated tracking of the same live turn object is deduplicated. Choose one of these two methods for chat accounting. `ImageUsage` can share the collector with either method for standalone image calls.
 - ToolExecutor accepts an observer for tool.started/completed/failed/reused. Tool events are diagnostic and are not added to token totals. Delegated provider events account for ChatTool consumption. Events omit prompts, arguments, results and raw exceptions. Observer implementations must not throw; exceptions propagate and may interrupt execution after a recorded tool result.
 - Model optionally carries Pricing through `getPricing()`. Rates are application-supplied amounts per `perTokens` (default one million), with explicit currency and separate input/output/cached-input rates. Unknown is null, free is zero. Cached tokens are subtracted from ordinary input before pricing. Unknown cache counts make a differing cache price unknown; equal explicit input/cache rates do not require a cache count.
 - UnitPricing handles other units such as images or seconds and rejects incompatible measurements. Cost values can be converted to Measurement for aggregation: currencies remain distinct units and are never implicitly converted. These floating-point amounts are estimates, not invoice-grade decimal accounting. Apply the actual model's rates per record before aggregating costs across models.
-- Custom ModelInterface implementations must implement the new optional `getPricing()` accessor.
+- ModelInterface includes `getPricing()`. Custom implementations return a Pricing, or null when no rate is known.
 
 ## Standalone and conversational images
 
@@ -134,7 +134,7 @@ Add `--live` to opt into actual generation: OpenAI uses OPENAI_API_KEY, Google u
 
 - `ImageGenerator` binds an ImageProviderInterface and a Model, independently of ChatInterface. ImageRequest has a prompt, count, a portable aspect ratio and provider-specific options; ImageResponse exposes ImageAsset values, reported token usage and provider metadata. ImageAsset preserves MIME/base64 data or a URL reference without downloading it.
 - `OpenAiImages` calls `/v1/images/generations`, or `/v1/images/edits` when input images are given, and returns base64 images. Explicit size, quality, output format, compression, background and moderation settings are supported subject to the actual model. Model unsupported fields/allowed values are checked.
-- RetryImageGenerator and FailoverImageGenerator reuse bounded retry rules and supplied fallback order. Place ImageUsage inside retries/on each route to retain attempt-level consumption; missing failed consumption is unknown. Image counts and tokens remain distinct metrics. Use a separate image collector, then combine its detail with other ledgers through UsageComposite.
+- RetryImageGenerator and FailoverImageGenerator reuse bounded retry rules and supplied fallback order. Place ImageUsage inside retries/on each route to retain attempt-level consumption; missing failed consumption is unknown. Image counts and tokens remain distinct metrics. ImageUsage can share the collector used for chat accounting. A separate image collector is optional; its detail can be combined with other ledgers through UsageComposite.
 - `GoogleNative` calls **v1beta/models/{model}:generateContent** with x-goog-api-key authentication. As an ImageProviderInterface, it generates one standalone image per request (`responseModalities: IMAGE`); the portable aspect ratio and the `imageSize` option become its `imageConfig`. `Google` still means the separate OpenAI compatibility endpoint. The configured model remains `gemini-3.1-flash-image` for Nano Banana 2; no compatibility-endpoint parity is assumed.
 - Request `outputModalities: [OutputModality::TEXT, OutputModality::IMAGE]` (or IMAGE alone) and optional `imageConfig: ['aspectRatio' => '16:9', 'imageSize' => '1K']`. ChatRequest immutable setters and continuation retain these fields. OpenAI-compatible chat rejects image output rather than pretending to support it.
 - Native responses preserve ordered visible text/image parts as ArrayContent; ImageContent exposes its ImageAsset. ProviderAssistantMessage also retains the complete native content, including thought signatures and internal thought parts, for exact replay. Internal thought parts are excluded from visible normalized output. Retain the returned conversation for edits/forks; reconstructing only visible content discards continuation metadata.
@@ -142,7 +142,7 @@ Add `--live` to opt into actual generation: OpenAI uses OPENAI_API_KEY, Google u
 - Native text, inline image/audio/document inputs, JSON formats and function tools are mapped explicitly. Media input must use base64 data URIs (or ImageContent with inline data); arbitrary remote URLs are not fetched. Returned native file references survive replay. Unsupported native parts and incompatible options fail explicitly.
 - `serviceTier` is sent as the native root `serviceTier` field (`FLEX` → `flex`, `PRIORITY` → `priority`, `DEFAULT` → `standard`; `AUTO` lets Gemini choose its standard default). Flex requests may queue for minutes and fail with 503 when capacity is shed: configure a long HTTP client timeout and retries.
 - Native reasoningEffort and parallelToolCalls mappings are not enabled; configure native thinking options through GoogleNative generationConfig instead. Core request fields cannot be overridden through that configuration. Model constraints remain enforced. Upload APIs, Interactions API and automatic CONTINUATION-token resumption are not implemented.
-- Custom ChatRequestInterface implementations must add output modality/image configuration accessors.
+- ChatRequestInterface includes the output modality and image configuration accessors (`getOutputModalities()`, `getImageConfig()`) and their `with*()` setters. Custom implementations provide them.
 
 References: [Gemini GenerateContent API](https://ai.google.dev/api/generate-content), [Nano Banana models](https://ai.google.dev/gemini-api/docs/image-generation), [OpenAI image API](https://developers.openai.com/api/reference/resources/images).
 
@@ -150,7 +150,7 @@ References: [Gemini GenerateContent API](https://ai.google.dev/api/generate-cont
 
 Run `php examples/streaming.php` offline, or add `--live` with an OpenAI key and optional OPENAI_MODEL.
 
-- StreamingMistral, StreamingOvh, StreamingGoogle and StreamingGeneric share the same implementation (`Provider\OpenAiCompatible\StreamingTrait`) and constructor shape. GoogleNative does not stream.
+- StreamingMistral, StreamingOvh, StreamingGoogle and StreamingGeneric share the same implementation (`Provider\OpenAiCompatible\StreamingTrait`) and constructor shape, except that StreamingGeneric takes the endpoint `uri` first. GoogleNative does not stream.
 - StreamingOpenAi uses a dedicated StreamingTransportInterface for `stream()` and retains a PSR-18 client for ordinary `complete()`. CurlStreamingTransport pumps cURL multi progressively; PSR-18 alone does not imply unbuffered delivery. The local HTTP regression server waits for client acknowledgement of the first fragment before generating the next one.
 - StreamingChat implements StreamingChatInterface in addition to synchronous ChatInterface. `stream()` returns a single-use ChatStream, yielding text.delta, tool.delta, tool.started, tool.completed and one completed event carrying the assembled ChatResponse. The final response retains all tool rounds, history and nullable usage.
 - Always use `try/finally { $stream->close(); }`, especially when breaking out of iteration early. Close cancels the active HTTP response immediately; it prevents further tool execution and provider turns. Already completed tool effects cannot be cancelled. A cancelled stream does not fabricate a completed response.
@@ -164,7 +164,7 @@ Run `php examples/streaming.php` offline, or add `--live` with an OpenAI key and
 
 Run `php examples/tools.php` for an offline tool conversation.
 
-- Configure `ChatRequest(tools: $collection)` using ToolCollection, filtered/composite collections, McpServer, or OpenApi. Chat owns the execution loop; providers return one turn with parsed ToolCall objects.
+- Configure `ChatRequest(tools: $collection)` using ToolCollection, FilteredToolCollection, McpServer, or OpenApi. Chat owns the execution loop; providers return one turn with parsed ToolCall objects.
 - Arguments are validated with `opis/json-schema` before execution. Original invocation JSON preserves nested object/array distinctions. Malformed JSON and duplicate IDs in one response fail before any tool executes.
 - `ToolErrorPolicy::STOP` is the default. `RETURN_ERROR` sends a structured error result for unknown tools, invalid arguments, or execution failures. Invalid schema configuration still stops execution; raw exception details are not sent to the model.
 - `maxToolIterations` limits execution rounds (default 10, zero disables execution). Several calls in one round execute sequentially, even when `parallelToolCalls` permits the model to request them together. After a required tool round, tool choice becomes AUTO so the model can finish.
@@ -172,7 +172,7 @@ Run `php examples/tools.php` for an offline tool conversation.
 - Inject `Chat(registryFactory: fn() => $registry)` to retain results for explicit recovery. Scope a shared registry to one logical conversation: unrelated conversations may reuse provider-generated IDs. A failure under STOP is not recorded as a completed result. Rebuilding a chat from scratch with a new registry does not retain lost results.
 - The registry does not guarantee exactly-once execution across crashes, concurrent workers, or side effects completed before an exception. Those require tool-side idempotency or transactions.
 - `ChatTool` delegates to a ChatInterface, with array or named-argument prompt builders. It replaces the removed LlmTool API.
-- Custom ChatRequestInterface, ChatResponseInterface, and ChatResultInterface implementations must implement the new tool settings, turn list, and invocation accessors.
+- ChatRequestInterface includes the tool settings (tools, tool choice, parallel calls, error policy, iteration limit), ChatResponseInterface the turn list (`getTurns()`), and ChatResultInterface the parsed invocations (`getToolCalls()`). Custom implementations provide them.
 
 ## Model constraints and multimodal requests
 

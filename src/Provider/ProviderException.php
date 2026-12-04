@@ -9,6 +9,7 @@ use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\TokenUsageInterface;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -20,6 +21,9 @@ class ProviderException extends RuntimeException
 {
     /** Provider error codes and native reasons that are known to mean a content refusal. */
     private const REFUSAL_CODES = ['moderation_blocked', 'content_policy_violation', 'content_filter'];
+
+    /** Response headers that carry the request identifier, depending on the provider. */
+    private const REQUEST_ID_HEADERS = ['x-request-id', 'request-id', 'mistral-correlation-id', 'x-kong-request-id'];
 
     private readonly ?string $providerReason;
     private readonly ?string $providerParameter;
@@ -55,7 +59,29 @@ class ProviderException extends RuntimeException
      */
     public static function fromResponse(string $providerId, ResponseInterface $response): self
     {
-        $data = json_decode((string) $response->getBody(), true);
+        return self::fromHttpError(
+            $providerId,
+            $response->getStatusCode(),
+            (string) $response->getBody(),
+            $response->getHeaderLine('Retry-After'),
+            self::requestIdFrom($response->getHeaderLine(...)) ?? '',
+        );
+    }
+
+    /**
+     * Create a failure from an unsuccessful HTTP status and its error body, synchronous or read from a stream.
+     *
+     * Only the status, retry delay, request ID, reported token usage, error code and rejected field are kept.
+     */
+    public static function fromHttpError(
+        string $providerId,
+        int $status,
+        #[SensitiveParameter]
+        string $body,
+        string $retryAfter = '',
+        string $requestId = '',
+    ): self {
+        $data = json_decode($body, true);
         $data = is_array($data) ? $data : [];
 
         // Google's OpenAI-compatible endpoint wraps the error object in a list.
@@ -66,13 +92,31 @@ class ProviderException extends RuntimeException
 
         return self::fromHttpStatus(
             $providerId,
-            $response->getStatusCode(),
-            $response->getHeaderLine('Retry-After'),
-            $response->getHeaderLine('x-request-id'),
+            $status,
+            $retryAfter,
+            $requestId,
             self::reportedUsage($data),
             self::errorCode($error),
             is_string($error['param'] ?? null) ? $error['param'] : null,
         );
+    }
+
+    /**
+     * Read the request identifier from response headers, whichever header the provider uses.
+     *
+     * @param callable(string): string $header Returns the value of a header, or an empty string when it is absent.
+     */
+    public static function requestIdFrom(callable $header): ?string
+    {
+        foreach (self::REQUEST_ID_HEADERS as $name) {
+            $value = $header($name);
+
+            if ($value !== '') {
+                return $value;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -92,7 +136,8 @@ class ProviderException extends RuntimeException
         $refused = $status >= 400 && $status < 500 && in_array($providerReason, self::REFUSAL_CODES, true);
         $kind = match (true) {
             $refused => FailureKind::CONTENT_REFUSED,
-            in_array($status, [401, 403], true) => FailureKind::AUTHENTICATION,
+            // Gemini rejects an invalid key with HTTP 400.
+            in_array($status, [401, 403], true), $providerReason === 'API_KEY_INVALID' => FailureKind::AUTHENTICATION,
             $status === 429 => FailureKind::RATE_LIMIT,
             in_array($status, [501, 505, 506, 508, 510, 511], true) => FailureKind::UNKNOWN,
             $status === 408, $status >= 500 && $status < 600 => FailureKind::UNAVAILABLE,
@@ -206,6 +251,13 @@ class ProviderException extends RuntimeException
     /** @param array<mixed> $error */
     private static function errorCode(array $error): ?string
     {
+        // A Google-style detail reason such as "API_KEY_INVALID" says more than the generic status.
+        foreach (is_array($error['details'] ?? null) ? $error['details'] : [] as $detail) {
+            if (is_array($detail) && is_string($detail['reason'] ?? null) && self::isCode($detail['reason'])) {
+                return $detail['reason'];
+            }
+        }
+
         // OpenAI-style code first, then the Google-style status, then the error type.
         $codes = array_values(array_filter(
             [$error['code'] ?? null, $error['status'] ?? null, $error['type'] ?? null],

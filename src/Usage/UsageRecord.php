@@ -52,4 +52,18 @@ readonly class UsageRecord
     {
         return $this->measurements;
     }
+
+    /** Strict comparison: an unknown value (null) is not zero, and an integer is not its float counterpart. */
+    public function equals(self $other): bool
+    {
+        $describe = static fn (self $record): array => [
+            $record::class, $record->id, $record->providerId, $record->modelName,
+            array_map(
+                static fn (Measurement $measurement): array => [$measurement::class, $measurement->name, $measurement->unit, $measurement->value],
+                $record->measurements
+            ),
+        ];
+
+        return $describe($this) === $describe($other);
+    }
 }

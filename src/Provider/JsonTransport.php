@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Provider;
 
 use Berlioz\Http\Message\Request;
+use InvalidArgumentException;
 use JsonException;
 use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use SensitiveParameter;
 
 /**
  * Single-request JSON transport shared by provider implementations.
@@ -26,14 +28,28 @@ readonly class JsonTransport
      * @param array<string, mixed> $body
      * @param array<string, string> $headers
      *
+     * @throws InvalidArgumentException When the body cannot be encoded as JSON
      * @throws ProviderException
      */
-    public function post(string $provider, string $url, array $body, array $headers): ResponseInterface
-    {
+    public function post(
+        string $provider,
+        string $url,
+        #[SensitiveParameter]
+        array $body,
+        #[SensitiveParameter]
+        array $headers,
+    ): ResponseInterface {
+        try {
+            $json = json_encode($body, JSON_THROW_ON_ERROR);
+        } catch (JsonException) {
+            // Not chained: the trace of the JsonException keeps the payload.
+            throw new InvalidArgumentException('The request cannot be encoded as JSON.');
+        }
+
         return $this->send($provider, new Request(
             method: Request::HTTP_METHOD_POST,
             uri: $url,
-            body: json_encode($body, JSON_THROW_ON_ERROR),
+            body: $json,
             headers: ['Content-Type' => 'application/json', ...$headers],
         ));
     }
@@ -41,7 +57,7 @@ readonly class JsonTransport
     /**
      * @throws ProviderException
      */
-    public function send(string $provider, RequestInterface $request): ResponseInterface
+    public function send(string $provider, #[SensitiveParameter] RequestInterface $request): ResponseInterface
     {
         try {
             $response = $this->client->sendRequest($request);
@@ -74,7 +90,7 @@ readonly class JsonTransport
                 'The provider returned invalid JSON.',
                 previous: $failure,
                 kind: FailureKind::INVALID_RESPONSE,
-                requestId: $response->getHeaderLine('x-request-id') ?: null,
+                requestId: ProviderException::requestIdFrom($response->getHeaderLine(...)),
                 providerId: $provider
             );
         }
@@ -83,7 +99,7 @@ readonly class JsonTransport
             throw new ProviderException(
                 'Expected a JSON response object.',
                 kind: FailureKind::INVALID_RESPONSE,
-                requestId: $response->getHeaderLine('x-request-id') ?: null,
+                requestId: ProviderException::requestIdFrom($response->getHeaderLine(...)),
                 providerId: $provider
             );
         }

@@ -60,6 +60,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
 use ByCerfrance\LlmApiLib\Transport\SseEvent;
+use ByCerfrance\LlmApiLib\Transport\StreamingResponseInterface;
 use ByCerfrance\LlmApiLib\Usage\Measurement;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Cost;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
@@ -70,6 +71,7 @@ use ByCerfrance\LlmApiLib\Usage\UsageComposite;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
 use ByCerfrance\LlmApiLib\Usage\UsageSnapshot;
 use ByCerfrance\LlmApiLib\Usage\UsageTotal;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -221,6 +223,99 @@ class StreamingOpenAiTest extends TestCase
             $this->assertEquals(new TokenUsage(10, 5, 15), $failure->getReportedUsage());
             $this->assertStringNotContainsString('private', $failure->getMessage());
             $this->assertNull($failure->getPrevious());
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    public function testStreamCutByTheTokenLimitBeforeAnyTextSaysSo(): void
+    {
+        $response = new ChunkResponse(
+            [$this->delta(['role' => 'assistant', 'content' => '']), $this->delta([], 'length'), $this->usage(), "data: [DONE]\n\n"],
+            headers: ['content-type' => 'text/event-stream', 'x-request-id' => 'req-7']
+        );
+
+        try {
+            foreach ($this->chat(new ChunkTransport([$response]))->stream('Hi') as $event) {
+                $this->fail('A truncated stream without an answer must not emit a chat event.');
+            }
+            $this->fail('A truncated stream without an answer must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame('The provider reached the token limit before producing an answer.', $failure->getMessage());
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertSame(FinishReason::LENGTH, $failure->getFinishReason());
+            $this->assertSame('length', $failure->getProviderReason());
+            $this->assertSame('req-7', $failure->getRequestId());
+            $this->assertSame('StreamingOpenAi', $failure->getProviderId());
+            $this->assertEquals(new TokenUsage(10, 5, 15), $failure->getReportedUsage());
+            $this->assertNull($failure->getPrevious());
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    public function testStreamCutByTheTokenLimitAfterTextReturnsTheAnswer(): void
+    {
+        $response = new ChunkResponse([$this->delta(['content' => 'partial'], 'length'), "data: [DONE]\n\n"]);
+        $events = iterator_to_array($this->chat(new ChunkTransport([$response]))->stream('Hi'), false);
+        $this->assertSame(['text.delta', 'completed'], array_column($events, 'type'));
+        $this->assertSame('partial', $events[1]->response->getText());
+        $this->assertSame(FinishReason::LENGTH, $events[1]->response->getResult()->getFinishReason());
+    }
+
+    public function testErrorBodyIsReadUpToItsLimit(): void
+    {
+        $error = '{"error":{"code":"model_not_found"}}';
+        $response = new ChunkResponse([str_repeat(' ', 40000), str_repeat(' ', 40000), $error], 400);
+
+        try {
+            iterator_to_array($this->chat(new ChunkTransport([$response]))->stream('Hi'));
+            $this->fail('An unsuccessful status must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_REQUEST, $failure->getKind());
+            $this->assertNull($failure->getProviderReason());
+            $this->assertSame(2, $response->readCount);
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    public function testUnreadableErrorBodyKeepsTheHttpStatus(): void
+    {
+        $response = new class () implements StreamingResponseInterface {
+            public bool $closed = false;
+
+            #[Override]
+            public function getStatusCode(): int
+            {
+                return 401;
+            }
+
+            #[Override]
+            public function getHeaderLine(string $name): string
+            {
+                return strtolower($name) === 'x-request-id' ? 'req-8' : '';
+            }
+
+            #[Override]
+            public function chunks(): iterable
+            {
+                yield '{"error":';
+
+                throw new RuntimeException('Streaming transport interrupted.');
+            }
+
+            #[Override]
+            public function close(): void
+            {
+                $this->closed = true;
+            }
+        };
+
+        try {
+            iterator_to_array($this->chat(new ChunkTransport([$response]))->stream('Hi'));
+            $this->fail('An unsuccessful status must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::AUTHENTICATION, $failure->getKind());
+            $this->assertSame(401, $failure->getCode());
+            $this->assertSame('req-8', $failure->getRequestId());
             $this->assertTrue($response->closed);
         }
     }

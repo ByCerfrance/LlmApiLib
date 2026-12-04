@@ -91,5 +91,28 @@ class McpToolTest extends TestCase
         $result = $tool->execute(['location' => 'Paris']);
 
         $this->assertSame('Temperature: 18°C, Conditions: Sunny', $result);
+        $this->assertSame('get_weather', $tool->getOriginalName());
+    }
+
+    public function testExecuteCallsTheServerWithTheOriginalName(): void
+    {
+        $server = $this->createMock(McpServer::class);
+        $server->expects($this->once())
+            ->method('callTool')
+            ->with('files.read', ['path' => '/tmp'])
+            ->willReturn('content');
+
+        $tool = new McpTool(
+            name: 'files_read',
+            description: 'Read a file',
+            parameters: ['type' => 'object'],
+            server: $server,
+            originalName: 'files.read',
+        );
+
+        $this->assertSame('files_read', $tool->getName());
+        $this->assertSame('files_read', $tool->jsonSerialize()['function']['name']);
+        $this->assertSame('files.read', $tool->getOriginalName());
+        $this->assertSame('content', $tool->execute(['path' => '/tmp']));
     }
 }

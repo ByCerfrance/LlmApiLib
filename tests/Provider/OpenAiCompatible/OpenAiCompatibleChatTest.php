@@ -369,14 +369,59 @@ class OpenAiCompatibleChatTest extends TestCase
     public function testMalformedResponseIsNormalized(): void
     {
         $client = $this->createMock(ClientInterface::class);
-        $client->expects($this->once())->method('sendRequest')->willReturn(new Response('{'));
+        $client->expects($this->once())->method('sendRequest')->willReturn(new Response('{', headers: ['x-kong-request-id' => 'req-ovh']));
 
         try {
             (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
             $this->fail('Malformed JSON must fail.');
         } catch (ProviderException $exception) {
             $this->assertSame(FailureKind::INVALID_RESPONSE, $exception->getKind());
+            $this->assertSame('req-ovh', $exception->getRequestId());
             $this->assertNotNull($exception->getPrevious());
+        }
+    }
+
+    public function testNonObjectResponseKeepsTheRequestId(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response('"text"', headers: ['mistral-correlation-id' => 'req-mistral']));
+
+        try {
+            (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
+            $this->fail('A JSON scalar must fail.');
+        } catch (ProviderException $exception) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $exception->getKind());
+            $this->assertSame('req-mistral', $exception->getRequestId());
+        }
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function requestIdHeaders(): iterable
+    {
+        yield 'OpenAI' => ['x-request-id'];
+        yield 'plain header' => ['request-id'];
+        yield 'Mistral' => ['mistral-correlation-id'];
+        yield 'OVH' => ['x-kong-request-id'];
+    }
+
+    #[DataProvider('requestIdHeaders')]
+    public function testRequestIdIsReadFromTheHeaderOfEachProvider(string $header): void
+    {
+        $body = '{"choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}]}';
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturnOnConsecutiveCalls(
+            new Response($body, headers: [$header => 'req-answer']),
+            new Response('{}', 500, headers: [$header => 'req-failure']),
+        );
+        $chat = new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model'));
+
+        $this->assertSame('req-answer', $chat->chat('Hi')->getResult()->getRequestId());
+
+        try {
+            $chat->chat('Hi');
+            $this->fail('An HTTP failure must not produce a response.');
+        } catch (ProviderException $exception) {
+            $this->assertSame('req-failure', $exception->getRequestId());
         }
     }
 
@@ -417,6 +462,67 @@ class OpenAiCompatibleChatTest extends TestCase
                 $this->assertNull($failure->getReportedUsage());
             }
         }
+    }
+
+    /** @return iterable<string, array{string|null, bool}> */
+    public static function truncatedCompletions(): iterable
+    {
+        yield 'no content' => [null, true];
+        yield 'empty content' => ['', true];
+        yield 'no reported usage' => [null, false];
+    }
+
+    #[DataProvider('truncatedCompletions')]
+    public function testEmptyAnswerCutByTheTokenLimitSaysSo(?string $content, bool $hasUsage): void
+    {
+        $data = ['choices' => [['message' => ['role' => 'assistant', 'content' => $content], 'finish_reason' => 'length']]];
+
+        if ($hasUsage) {
+            $data['usage'] = ['prompt_tokens' => 10, 'completion_tokens' => 5, 'total_tokens' => 15];
+        }
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(json_encode($data, JSON_THROW_ON_ERROR), headers: ['x-request-id' => 'req-7']));
+
+        try {
+            (new Chat(new Generic('https://example.test/chat', 'key', $client, id: 'custom'), new Model('model')))->chat('Hi');
+            $this->fail('An empty answer cut by the token limit must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame('The provider reached the token limit before producing an answer.', $failure->getMessage());
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertSame(FinishReason::LENGTH, $failure->getFinishReason());
+            $this->assertSame('length', $failure->getProviderReason());
+            $this->assertSame('req-7', $failure->getRequestId());
+            $this->assertSame('custom', $failure->getProviderId());
+            $this->assertNull($failure->getPrevious());
+
+            if ($hasUsage) {
+                $this->assertEquals(new TokenUsage(10, 5, 15), $failure->getReportedUsage());
+            } else {
+                $this->assertNull($failure->getReportedUsage());
+            }
+        }
+    }
+
+    public function testPartialAnswerCutByTheTokenLimitIsReturned(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response('{"choices":[{"message":{"role":"assistant","content":"Partial"},"finish_reason":"length"}]}'));
+
+        $response = (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
+
+        $this->assertSame('Partial', $response->getText());
+        $this->assertSame(FinishReason::LENGTH, $response->getResult()->getFinishReason());
+    }
+
+    public function testEmptyAnswerWithAnotherFinishReasonIsReturned(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response('{"choices":[{"message":{"role":"assistant","content":""},"finish_reason":"stop"}]}'));
+
+        $result = (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi')->getResult();
+
+        $this->assertSame('', (string) $result->getMessage()->getContent());
+        $this->assertSame(FinishReason::STOP, $result->getFinishReason());
     }
 
     public function testNullContentWithoutARefusalSignalRemainsInvalid(): void

@@ -168,7 +168,7 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         $httpRequest = $this->createHttpRequest($request);
         $this->logger?->debug('Sending chat request.', ['provider' => $this->id, 'model' => $request->getModel()->getName()]);
         $response = $this->transport->send($this->id, $httpRequest);
-        $requestId = $response->getHeaderLine('x-request-id') ?: null;
+        $requestId = ProviderException::requestIdFrom($response->getHeaderLine(...));
         $data = $this->transport->decode($response, $this->id);
 
         try {
@@ -218,6 +218,8 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
             if (!is_array($call)) {
                 throw new RuntimeException('Invalid tool call in provider response.');
             }
+            // The position in the list is not a continuation field: kept, it would pin the next turn to this provider.
+            unset($call['index']);
             $parsed = ToolCall::fromArray($call);
 
             if (isset($parsedCalls[$parsed->id])) {
@@ -274,6 +276,18 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
                 );
             }
 
+            if ($reason === FinishReason::LENGTH) {
+                throw new ProviderException(
+                    'The provider reached the token limit before producing an answer.',
+                    kind: FailureKind::INVALID_RESPONSE,
+                    requestId: $requestId,
+                    providerId: $this->id,
+                    reportedUsage: isset($data['usage']) ? $tokens : null,
+                    finishReason: FinishReason::LENGTH,
+                    providerReason: $finishReason
+                );
+            }
+
             if ($content === null) {
                 throw new RuntimeException('The provider returned neither text nor tool calls.');
             }
@@ -295,6 +309,11 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
     protected function getLogger(): ?LoggerInterface
     {
         return $this->logger;
+    }
+
+    protected function getParameterPolicy(): ParameterPolicy
+    {
+        return $this->parameterPolicy;
     }
 
     /** @return iterable<BuilderInterface> */

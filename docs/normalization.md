@@ -461,13 +461,11 @@ Implement `TextNormalizerInterface::normalize(string $text, TextFormat $format =
 
 Implement `PromptNormalizerInterface` or `ResponseNormalizerInterface` for custom request/response handling. The built-in normalizers compose text and image normalizers without requiring a shared `mixed` contract.
 
-### Updating custom normalizers from the initial 2.x implementation
-
-`PromptNormalizerInterface::normalize()` now accepts and returns
+`PromptNormalizerInterface::normalize()` accepts and returns
 `ChatRequestInterface|ImageRequestInterface`. Custom implementations must accept both kinds and
-return the same request kind; an unsupported kind can simply be returned unchanged.
-`ImageNormalizerInterface::normalize()` now accepts and returns
-`ImageAsset|ImageContent|ImageUrlContent`, preserving the supplied representation.
-Update custom method signatures accordingly. Built-in normalizers keep existing chat calls working.
+return the same request kind; a kind they do not handle can be returned unchanged.
+
+Implement `ImageNormalizerInterface` to supply another image backend. Its `normalize()` accepts and
+returns `ImageAsset|ImageContent|ImageUrlContent`, and returns the same representation as it received.
 
 Related: [Conversations](conversations.md), [Usage and pricing](usage-and-pricing.md).

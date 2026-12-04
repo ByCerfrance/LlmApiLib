@@ -77,6 +77,7 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(JsonTransport::class)]
 #[UsesClass(ChatContentBuilder::class)]
 #[UsesClass(ProviderChatRequest::class)]
+#[UsesClass(ProviderException::class)]
 #[UsesClass(JsonSchemaArgumentsValidator::class)]
 #[UsesClass(ToolExecutor::class)]
 #[UsesClass(ChatResponse::class)]
@@ -292,7 +293,7 @@ class MistralTest extends OpenAiCompatibleTestCase
         $this->assertSame('Answer', $response->getText());
         $assistant = $requests[1]['messages'][1];
         $this->assertSame([$reasoning], $assistant['content']);
-        $this->assertSame(['id', 'type', 'function', 'index'], array_keys($assistant['tool_calls'][0]));
+        $this->assertSame(['id', 'type', 'function'], array_keys($assistant['tool_calls'][0]));
         $this->assertSame(['q8xuqyyUM', 'a1b2c3d4e'], array_column($assistant['tool_calls'], 'id'));
         $this->assertSame('', (string) $response->getTurns()[0]->getMessage()->getContent());
     }

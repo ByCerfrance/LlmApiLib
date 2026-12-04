@@ -11,6 +11,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use Composer\InstalledVersions;
 use Override;
 use RuntimeException;
+use stdClass;
 
 /**
  * MCP client implementing the Model Context Protocol.
@@ -77,7 +78,7 @@ class McpServer extends AbstractLazyToolCollection
     /**
      * Call a tool on the MCP server.
      *
-     * @param string $name Tool name
+     * @param string $name Tool name, as known by the MCP server
      * @param array $arguments Tool arguments
      *
      * @return string Tool result as text
@@ -85,32 +86,22 @@ class McpServer extends AbstractLazyToolCollection
      */
     public function callTool(string $name, array $arguments): string
     {
-        $this->ensureInitialized();
-
-        $result = $this->sendJsonRpc('tools/call', [
-            'name' => $name,
-            'arguments' => (object)$arguments,
-        ]);
-
-        if (!empty($result['isError'])) {
-            $errorText = $this->extractTextFromContent($result['content'] ?? []);
-
-            throw new RuntimeException(
-                sprintf('MCP tool "%s" execution error: %s', $name, $errorText ?: 'unknown error')
-            );
-        }
-
-        return $this->extractTextFromContent($result['content'] ?? []);
+        return $this->requestToolCall($name, (object)$arguments);
     }
 
     #[Override]
     public function execute(ToolCall $toolCall): ToolResult
     {
-        $result = $this->callTool($toolCall->name, $toolCall->arguments);
+        $tool = $this->get($toolCall->name);
+        // Decoded as objects, the original JSON keeps nested empty objects from becoming arrays.
+        $arguments = json_decode($toolCall->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
 
         return new ToolResult(
             toolCallId: $toolCall->id,
-            content: $result,
+            content: $this->requestToolCall(
+                $tool instanceof McpTool ? $tool->getOriginalName() : $tool->getName(),
+                $arguments instanceof stdClass ? $arguments : (object)$toolCall->arguments,
+            ),
         );
     }
 
@@ -148,6 +139,15 @@ class McpServer extends AbstractLazyToolCollection
         $this->performInitialize();
         $this->sendInitializedNotification();
         $this->discoverTools();
+    }
+
+    /**
+     * A failed handshake may have opened a session: close it instead of initializing over it.
+     */
+    #[Override]
+    protected function discardInitialization(): void
+    {
+        $this->shutdown();
     }
 
     /**
@@ -193,23 +193,71 @@ class McpServer extends AbstractLazyToolCollection
     private function discoverTools(): void
     {
         $cursor = null;
+        $cursors = [];
 
         do {
             $params = null !== $cursor ? ['cursor' => $cursor] : null;
             $result = $this->sendJsonRpc('tools/list', $params);
 
             foreach ($result['tools'] ?? [] as $toolData) {
-                $tool = new McpTool(
-                    name: $toolData['name'],
+                $name = self::exposedName($toolData['name']);
+
+                if (isset($this->tools[$name])) {
+                    throw new RuntimeException(sprintf('MCP tools share the name "%s".', $name));
+                }
+                $this->tools[$name] = new McpTool(
+                    name: $name,
                     description: $toolData['description'] ?? '',
                     parameters: $toolData['inputSchema'] ?? [],
                     server: $this,
+                    originalName: $toolData['name'],
                 );
-                $this->tools[$tool->getName()] = $tool;
             }
 
-            $cursor = $result['nextCursor'] ?? null;
+            // An empty or malformed cursor ends the listing, as a missing one does.
+            $next = $result['nextCursor'] ?? null;
+            $cursor = is_string($next) && $next !== '' ? $next : null;
+
+            if (null !== $cursor) {
+                if (in_array($cursor, $cursors, true)) {
+                    throw new RuntimeException('MCP server repeated a tools/list cursor.');
+                }
+                $cursors[] = $cursor;
+            }
         } while (null !== $cursor);
+    }
+
+    /**
+     * Providers only accept tool names matching ^[a-zA-Z0-9_-]{1,64}$.
+     */
+    private static function exposedName(string $name): string
+    {
+        return substr((string)preg_replace('/[^a-zA-Z0-9_-]/u', '_', $name), 0, 64);
+    }
+
+    /**
+     * Send tools/call and extract the text of its result.
+     *
+     * @throws RuntimeException On JSON-RPC error, tool execution error, or transport error
+     */
+    private function requestToolCall(string $name, stdClass $arguments): string
+    {
+        $this->ensureInitialized();
+
+        $result = $this->sendJsonRpc('tools/call', [
+            'name' => $name,
+            'arguments' => $arguments,
+        ]);
+
+        if (!empty($result['isError'])) {
+            $errorText = $this->extractTextFromContent($result['content'] ?? []);
+
+            throw new RuntimeException(
+                sprintf('MCP tool "%s" execution error: %s', $name, $errorText ?: 'unknown error')
+            );
+        }
+
+        return $this->extractTextFromContent($result['content'] ?? []);
     }
 
     /**
@@ -219,13 +267,14 @@ class McpServer extends AbstractLazyToolCollection
      * @param array|null $params Method parameters
      *
      * @return array The "result" field from the JSON-RPC response
-     * @throws RuntimeException On transport error or JSON-RPC error
+     * @throws RuntimeException On transport error, JSON-RPC error or invalid response envelope
      */
     private function sendJsonRpc(string $method, ?array $params = null): array
     {
+        $id = ++$this->jsonRpcId;
         $body = [
             'jsonrpc' => '2.0',
-            'id' => ++$this->jsonRpcId,
+            'id' => $id,
             'method' => $method,
         ];
 
@@ -236,17 +285,28 @@ class McpServer extends AbstractLazyToolCollection
         $responseBody = $this->transport->request(json_encode($body, JSON_THROW_ON_ERROR));
         $json = json_decode($responseBody, true, flags: JSON_THROW_ON_ERROR);
 
-        if (isset($json['error'])) {
+        // A list is a batch (or an empty body): only the response to this request is accepted.
+        if (!is_array($json) || array_is_list($json)
+            || ($json['jsonrpc'] ?? null) !== '2.0' || ($json['id'] ?? null) !== $id) {
+            throw new RuntimeException('Invalid MCP JSON-RPC response.');
+        }
+        $error = $json['error'] ?? null;
+
+        if (is_array($error)) {
             throw new RuntimeException(
                 sprintf(
                     'MCP JSON-RPC error %d: %s',
-                    $json['error']['code'] ?? 0,
-                    $json['error']['message'] ?? 'unknown error',
+                    $error['code'] ?? 0,
+                    $error['message'] ?? 'unknown error',
                 )
             );
         }
 
-        return $json['result'] ?? [];
+        if ($error !== null || !is_array($json['result'] ?? null)) {
+            throw new RuntimeException('Invalid MCP JSON-RPC response.');
+        }
+
+        return $json['result'];
     }
 
     /**

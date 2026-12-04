@@ -23,10 +23,23 @@ Find out why a chat or an image generation failed, and react without parsing err
 | `getProviderParameter()` | Request field the provider rejected, when it names one: `temperature`, `messages[2].content`… |
 | `getCode()` | HTTP status, when there is one |
 | `getReportedUsage()` | Tokens the provider reports as consumed, when it reports them |
+| `getRetryAfterMs()` | Delay in milliseconds asked by the `Retry-After` header (seconds or HTTP date), or null when there is none |
 | `getRequestId()`, `getProviderId()` | Identify the call for support requests |
 | `isTransient()` | Whether retrying the same call may succeed |
 
 Provider error bodies are never kept, because they may repeat the submitted content: only short codes and field names are. The exception message includes them, for example `Provider "OpenAi" returned HTTP 400 (invalid_type on "temperature").`
+
+Other failures are plain `RuntimeException`s:
+
+| Case | Details |
+| --- | --- |
+| A tool fails under the default `ToolErrorPolicy::STOP` | Message `Tool "name" failed (execution_failed).`; the reason is `unknown_tool`, `invalid_arguments` or `execution_failed`, and the original exception is in `getPrevious()` |
+| The model still requests tools after `maxToolIterations` rounds | Message `Maximum tool iterations (10) exceeded.`, with the configured limit |
+| The model requests tools although the request has no tools or sets `ToolChoice::NONE` | Message `The provider requested tools when tool execution was not enabled.` |
+| A guard rejects a response | `GuardException`: the response is in `getResponse()`, the guard's own exception in `getPrevious()` |
+| An MCP or OpenAPI call fails | HTTP error, JSON-RPC error or error reported by the tool. During a chat, it follows the tool error policy like any tool failure; discovery and direct calls throw it as is |
+
+`ProviderException` and `GuardException` extend `RuntimeException`: catch them before a generic `RuntimeException`.
 
 ## Failure kinds
 
@@ -85,6 +98,38 @@ When the provider signals a refusal and returns neither text nor tool calls, the
 With OpenAI-compatible providers, the signal is a `message.refusal`, a streamed refusal delta, or a `content_filter` finish reason.
 
 On that exception, `getFinishReason()` returns `FinishReason::CONTENT_FILTER`, or `RECITATION` when the provider reports it, and `getProviderReason()` keeps the provider's own finish code. `getReportedUsage()` includes any reported tokens, even when they arrive in a final usage-only stream chunk. The refusal text itself is discarded.
+
+## Chat: recover what happened before a failure
+
+A chat with tools runs several provider turns. When it fails after at least one of them completed, the exception implements `Chat\InterruptedChatInterface` and carries what already happened:
+
+| Method | Returns |
+| --- | --- |
+| `getTurns()` | The provider turns completed, and paid for, before the failure |
+| `getConversation()` | The history reached, including the results of the tools that completed |
+
+```php
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatInterface;
+use ByCerfrance\LlmApiLib\Provider\ProviderException;
+
+try {
+    $response = $chat->chat($request);
+} catch (ProviderException $failure) {
+    if ($failure instanceof InterruptedChatInterface && $failure->isTransient()) {
+        // Later, continue from where the provider failed: completed tools are not run again.
+        $response = $chat->chat($request->withConversation($failure->getConversation()));
+    }
+}
+```
+
+Two exceptions implement it, so existing `catch` blocks keep working:
+
+| Exception | Raised when | Also is |
+| --- | --- | --- |
+| `Chat\InterruptedProviderException` | The provider fails on a later turn | A `ProviderException`, with the kind and metadata of the original failure |
+| `Chat\InterruptedChatException` | A tool fails under `ToolErrorPolicy::STOP`, the tool iteration limit is reached, or tools are requested but not enabled | A `RuntimeException` |
+
+After a provider failure the conversation can be sent again as is. After a tool failure, the last assistant message still has invocations without a result: add the missing results before sending it again. A provider failure on the first turn has nothing to carry and stays a plain `ProviderException`.
 
 ## Images: catch the failure
 

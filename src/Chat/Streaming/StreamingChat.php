@@ -7,6 +7,8 @@ namespace ByCerfrance\LlmApiLib\Chat\Streaming;
 use ByCerfrance\LlmApiLib\Chat\Chat;
 use ByCerfrance\LlmApiLib\Chat\ChatRequestInterface;
 use ByCerfrance\LlmApiLib\Chat\ChatResponse;
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
+use ByCerfrance\LlmApiLib\Chat\InterruptedProviderException;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Model\ModelInterface;
 use ByCerfrance\LlmApiLib\Normalization\NullPromptNormalizer;
@@ -14,6 +16,7 @@ use ByCerfrance\LlmApiLib\Normalization\NullResponseNormalizer;
 use ByCerfrance\LlmApiLib\Normalization\PromptNormalizerInterface;
 use ByCerfrance\LlmApiLib\Normalization\ResponseNormalizerInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
+use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
 use Closure;
@@ -62,16 +65,20 @@ readonly class StreamingChat extends Chat implements StreamingChatInterface
             for ($round = 0; !$control->isClosed(); $round++) {
                 $result = null;
 
-                foreach ($this->streamingProvider->stream(new ProviderChatRequest($this->model, $this->promptNormalizer->normalize($resolved)), $control) as $event) {
-                    if ($control->isClosed()) {
-                        return;
-                    }
+                try {
+                    foreach ($this->streamingProvider->stream(new ProviderChatRequest($this->model, $this->promptNormalizer->normalize($resolved)), $control) as $event) {
+                        if ($control->isClosed()) {
+                            return;
+                        }
 
-                    if ($event->result !== null) {
-                        $result = $event->result;
-                    } else {
-                        yield new ChatEvent($event->type, $event->text, $event->toolIndex);
+                        if ($event->result !== null) {
+                            $result = $event->result;
+                        } else {
+                            yield new ChatEvent($event->type, $event->text, $event->toolIndex);
+                        }
                     }
+                } catch (ProviderException $failure) {
+                    throw $turns === [] ? $failure : new InterruptedProviderException($failure, $turns, $resolved->getConversation());
                 }
 
                 if ($control->isClosed()) {
@@ -79,7 +86,9 @@ readonly class StreamingChat extends Chat implements StreamingChatInterface
                 }
 
                 if ($result === null) {
-                    throw new RuntimeException('Stream ended without a completed provider turn.');
+                    $message = 'Stream ended without a completed provider turn.';
+
+                    throw $turns === [] ? new RuntimeException($message) : new InterruptedChatException($message, $turns, $resolved->getConversation());
                 }
                 $turns[] = $result;
                 $conversation = $resolved->getConversation()->withNewMessage($result->getMessage());
@@ -89,21 +98,26 @@ readonly class StreamingChat extends Chat implements StreamingChatInterface
 
                     return;
                 }
-                $tools = $this->getExecutableTools($resolved, $round);
 
-                foreach ($result->getToolCalls() as $call) {
-                    yield new ChatEvent('tool.started', toolCall: $call);
+                try {
+                    $tools = $this->getExecutableTools($resolved, $round);
 
-                    if ($control->isClosed()) {
-                        return;
+                    foreach ($result->getToolCalls() as $call) {
+                        yield new ChatEvent('tool.started', toolCall: $call);
+
+                        if ($control->isClosed()) {
+                            return;
+                        }
+                        $toolResult = $this->toolExecutor->execute($call, $tools, $registry, $resolved->getToolErrorPolicy());
+                        $conversation = $conversation->withNewMessage($toolResult);
+                        yield new ChatEvent('tool.completed', toolCall: $call, toolResult: $toolResult);
+
+                        if ($control->isClosed()) {
+                            return;
+                        }
                     }
-                    $toolResult = $this->toolExecutor->execute($call, $tools, $registry, $resolved->getToolErrorPolicy());
-                    $conversation = $conversation->withNewMessage($toolResult);
-                    yield new ChatEvent('tool.completed', toolCall: $call, toolResult: $toolResult);
-
-                    if ($control->isClosed()) {
-                        return;
-                    }
+                } catch (RuntimeException $failure) {
+                    throw new InterruptedChatException($failure->getMessage(), $turns, $conversation, $failure->getPrevious());
                 }
                 $resolved = $this->continueAfterTools($resolved, $conversation);
             }
