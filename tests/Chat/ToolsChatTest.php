@@ -309,13 +309,24 @@ class ToolsChatTest extends TestCase
         $this->assertSame('Delegated result', $named->execute(['topic' => 'PHP', 'unused' => true]));
     }
 
+    public function testCallbackReturningToolResultCompletesTheToolLoop(): void
+    {
+        $tool = new Tool('calculate', 'Calculate', [], fn (): ToolResult => new ToolResult('anything', 'done'));
+        [$chat, $provider] = $this->chat([$this->toolTurn($this->call('one')), $this->finalTurn()]);
+        $response = $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
+
+        $this->assertSame('Done', $response->getText());
+        $result = $this->messages($provider->requests[1])[2];
+        $this->assertInstanceOf(ToolResult::class, $result);
+        $this->assertSame('one', $result->getToolCallId());
+        $this->assertSame('done', (string) $result->getContent());
+    }
+
     public function testMismatchedToolResultIdIsRejected(): void
     {
-        $tool = new Tool('calculate', 'Calculate', [], fn (): ToolResult => new ToolResult('wrong', 'done'));
-        [$chat] = $this->chat([$this->toolTurn($this->call('one'))]);
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Tool result ID does not match');
-        $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
+        (new InvocationRegistry())->record(new ToolCall('one', 'calculate', []), new ToolResult('wrong', 'done'));
     }
 
     public function testToolObservationDistinguishesExecutionFromReuse(): void
@@ -332,6 +343,46 @@ class ToolsChatTest extends TestCase
         $executor->execute($call, $tools, $registry, ToolErrorPolicy::STOP);
         $executor->execute($call, $tools, $registry, ToolErrorPolicy::STOP);
         $this->assertSame(['tool.started', 'tool.completed', 'tool.reused'], $phases);
+    }
+
+    public function testFailedToolIsNotObservedAsCompleted(): void
+    {
+        $events = [];
+        $observer = $this->createMock(ExecutionObserverInterface::class);
+        $observer->expects($this->exactly(3))->method('observe')->willReturnCallback(static function (ExecutionEvent $event) use (&$events): void {
+            $events[] = [$event->phase, $event->failureKind];
+        });
+        $executor = new ToolExecutor(observer: $observer);
+        $registry = new InvocationRegistry();
+        $tools = new ToolCollection(new Tool('calculate', 'Calculate', [], static fn (): never => throw new RuntimeException('private details')));
+        $call = new ToolCall('one', 'calculate', []);
+        $result = $executor->execute($call, $tools, $registry, ToolErrorPolicy::RETURN_ERROR);
+
+        $this->assertStringContainsString('execution_failed', (string) $result->getContent());
+        // The error result is still recorded: the failed tool is not run again.
+        $this->assertSame($result, $registry->get($call));
+        $this->assertSame($result, $executor->execute($call, $tools, $registry, ToolErrorPolicy::RETURN_ERROR));
+        $this->assertSame([['tool.started', null], ['tool.failed', 'execution_failed'], ['tool.reused', null]], $events);
+    }
+
+    public function testStoppedToolIsNotObservedAsCompleted(): void
+    {
+        $phases = [];
+        $observer = $this->createMock(ExecutionObserverInterface::class);
+        $observer->expects($this->exactly(2))->method('observe')->willReturnCallback(static function (ExecutionEvent $event) use (&$phases): void {
+            $phases[] = $event->phase;
+        });
+        $registry = new InvocationRegistry();
+        $call = new ToolCall('one', 'missing', []);
+
+        try {
+            (new ToolExecutor(observer: $observer))->execute($call, new ToolCollection(), $registry, ToolErrorPolicy::STOP);
+            $this->fail('The stop policy must throw.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('unknown_tool', $exception->getMessage());
+        }
+        $this->assertSame(['tool.started', 'tool.failed'], $phases);
+        $this->assertNull($registry->get($call));
     }
 
     /**

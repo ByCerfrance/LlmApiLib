@@ -7,6 +7,7 @@ namespace ByCerfrance\LlmApiLib\Tool;
 use ArrayIterator;
 use Override;
 use RuntimeException;
+use Throwable;
 use Traversable;
 
 /**
@@ -26,10 +27,31 @@ abstract class AbstractLazyToolCollection implements ToolCollectionInterface
      */
     protected function ensureInitialized(): void
     {
-        if (!$this->initialized) {
-            $this->doInitialize();
-            $this->initialized = true;
+        if ($this->initialized) {
+            return;
         }
+
+        try {
+            $this->doInitialize();
+        } catch (Throwable $exception) {
+            $this->tools = [];
+
+            try {
+                $this->discardInitialization();
+            } catch (Throwable) {
+                // A cleanup failure must not mask the discovery failure.
+            }
+
+            throw $exception;
+        }
+        $this->initialized = true;
+    }
+
+    /**
+     * Release what a failed discovery left behind (e.g. a remote session), so the next access starts afresh.
+     */
+    protected function discardInitialization(): void
+    {
     }
 
     /**

@@ -68,8 +68,9 @@ readonly class ToolCollection implements ToolCollectionInterface
         $tool = $this->get($toolCall->name);
         $result = $tool->execute($toolCall->arguments);
 
+        // A callback never receives the call ID, so the ID of its result cannot be trusted.
         if ($result instanceof ToolResult) {
-            return $result;
+            return new ToolResult($toolCall->id, $result->getContent());
         }
 
         return new ToolResult(
