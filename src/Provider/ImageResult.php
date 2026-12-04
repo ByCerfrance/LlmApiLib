@@ -7,16 +7,17 @@ namespace ByCerfrance\LlmApiLib\Provider;
 use ByCerfrance\LlmApiLib\Image\ImageAsset;
 use ByCerfrance\LlmApiLib\Usage\TokenUsageInterface;
 use InvalidArgumentException;
+use Override;
 
-readonly class ImageResult
+readonly class ImageResult implements ImageResultInterface
 {
     /** @param non-empty-list<ImageAsset> $images */
     public function __construct(
-        public array $images,
-        public TokenUsageInterface $usage,
-        public string $providerId,
-        public string $modelName,
-        public ?string $requestId = null,
+        private array $images,
+        private TokenUsageInterface $usage,
+        private string $providerId,
+        private string $modelName,
+        private ?string $requestId = null,
     ) {
         if ($images === [] || !array_is_list($images)) {
             throw new InvalidArgumentException('Expected a non-empty image list.');
@@ -27,5 +28,35 @@ readonly class ImageResult
                 throw new InvalidArgumentException('Expected ImageAsset results.');
             }
         }
+    }
+
+    #[Override]
+    public function getImages(): array
+    {
+        return $this->images;
+    }
+
+    #[Override]
+    public function getUsage(): TokenUsageInterface
+    {
+        return $this->usage;
+    }
+
+    #[Override]
+    public function getProviderId(): string
+    {
+        return $this->providerId;
+    }
+
+    #[Override]
+    public function getModelName(): string
+    {
+        return $this->modelName;
+    }
+
+    #[Override]
+    public function getRequestId(): ?string
+    {
+        return $this->requestId;
     }
 }

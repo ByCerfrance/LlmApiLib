@@ -17,7 +17,7 @@ readonly class ImageContent implements ContentInterface
     #[Override]
     public function jsonSerialize(bool $encapsulated = false): array
     {
-        return ['type' => 'image_url', 'image_url' => ['url' => $this->image->url ?? sprintf('data:%s;base64,%s', $this->image->mimeType, $this->image->getBase64())]];
+        return ['type' => 'image_url', 'image_url' => ['url' => $this->image->getUrl() ?? sprintf('data:%s;base64,%s', $this->image->getMimeType(), $this->image->getBase64())]];
     }
 
     #[Override]

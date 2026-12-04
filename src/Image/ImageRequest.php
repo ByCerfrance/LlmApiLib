@@ -40,9 +40,10 @@ readonly class ImageRequest implements ImageRequestInterface
         }
 
         foreach ($images as $image) {
-            if (!$image instanceof ImageAsset || ($image->base64 === null && $image->localPath === null) || $image->url !== null
-                || ($image->base64 !== null && $image->getBytes() === '')
-                || !preg_match('~^image/[a-zA-Z0-9][a-zA-Z0-9.+-]*$~D', $image->mimeType ?? '')) {
+            // An asset without a URL or a local path holds inline data; a local file is not read here.
+            if (!$image instanceof ImageAsset || $image->getUrl() !== null
+                || ($image->getLocalPath() === null && $image->getBytes() === '')
+                || !preg_match('~^image/[a-zA-Z0-9][a-zA-Z0-9.+-]*$~D', $image->getMimeType() ?? '')) {
                 throw new InvalidArgumentException('Image inputs require inline data or a local file with an image MIME type; URLs are not accepted.');
             }
         }

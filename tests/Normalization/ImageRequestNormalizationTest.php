@@ -19,7 +19,9 @@ use ByCerfrance\LlmApiLib\Normalization\TextNormalizer;
 use ByCerfrance\LlmApiLib\Normalization\TextNormalizerInterface;
 use ByCerfrance\LlmApiLib\Provider\ImageProviderInterface;
 use ByCerfrance\LlmApiLib\Provider\ImageResult;
+use ByCerfrance\LlmApiLib\Provider\ImageResultInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderImageRequest;
+use ByCerfrance\LlmApiLib\Provider\ProviderImageRequestInterface;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -63,14 +65,14 @@ class ImageRequestNormalizationTest extends TestCase
         $generated = ImageAsset::fromBytes('generated original', 'image/png');
         $provider = $this->createMock(ImageProviderInterface::class);
         $provider->expects(self::once())->method('generate')->willReturnCallback(
-            static function (ProviderImageRequest $sent) use ($request, $firstOutput, $secondOutput, $generated): ImageResult {
-                self::assertNotSame($request, $sent->request);
-                self::assertSame('Draw this farm', $sent->request->getPrompt());
-                self::assertSame([$firstOutput, $secondOutput], $sent->request->getImages());
-                self::assertSame(2, $sent->request->getCount());
-                self::assertSame(['quality' => 'high'], $sent->request->getOptions());
-                self::assertSame('16:9', $sent->request->getAspectRatio());
-                self::assertSame('model', $sent->model->getName());
+            static function (ProviderImageRequestInterface $sent) use ($request, $firstOutput, $secondOutput, $generated): ImageResultInterface {
+                self::assertNotSame($request, $sent->getRequest());
+                self::assertSame('Draw this farm', $sent->getRequest()->getPrompt());
+                self::assertSame([$firstOutput, $secondOutput], $sent->getRequest()->getImages());
+                self::assertSame(2, $sent->getRequest()->getCount());
+                self::assertSame(['quality' => 'high'], $sent->getRequest()->getOptions());
+                self::assertSame('16:9', $sent->getRequest()->getAspectRatio());
+                self::assertSame('model', $sent->getModel()->getName());
 
                 return new ImageResult([$generated], new TokenUsage(), 'test', 'model');
             },
@@ -84,9 +86,9 @@ class ImageRequestNormalizationTest extends TestCase
     public function testStringPromptsUseTheSamePipeline(): void
     {
         $provider = $this->createMock(ImageProviderInterface::class);
-        $provider->expects(self::once())->method('generate')->willReturnCallback(static function (ProviderImageRequest $request): ImageResult {
-            self::assertSame('{"subject":"a  farm"}', $request->request->getPrompt());
-            self::assertSame([], $request->request->getImages());
+        $provider->expects(self::once())->method('generate')->willReturnCallback(static function (ProviderImageRequestInterface $request): ImageResultInterface {
+            self::assertSame('{"subject":"a  farm"}', $request->getRequest()->getPrompt());
+            self::assertSame([], $request->getRequest()->getImages());
 
             return new ImageResult([ImageAsset::fromBytes('generated', 'image/png')], new TokenUsage(), 'test', 'model');
         });

@@ -32,7 +32,7 @@ class ImageContentTest extends TestCase
         );
         $this->assertSame(
             'https://example.test/image.png',
-            (new ImageContent(new ImageAsset(null, url: 'https://example.test/image.png')))->jsonSerialize()['image_url']['url'],
+            (new ImageContent(ImageAsset::fromUrl('https://example.test/image.png')))->jsonSerialize()['image_url']['url'],
         );
     }
 }

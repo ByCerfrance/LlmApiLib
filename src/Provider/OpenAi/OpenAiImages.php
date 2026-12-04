@@ -9,9 +9,10 @@ use ByCerfrance\LlmApiLib\Model\Capability;
 use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\ImageProviderInterface;
 use ByCerfrance\LlmApiLib\Provider\ImageResult;
+use ByCerfrance\LlmApiLib\Provider\ImageResultInterface;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
-use ByCerfrance\LlmApiLib\Provider\ProviderImageRequest;
+use ByCerfrance\LlmApiLib\Provider\ProviderImageRequestInterface;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use InvalidArgumentException;
 use Override;
@@ -35,12 +36,12 @@ readonly class OpenAiImages implements ImageProviderInterface
     }
 
     #[Override]
-    public function generate(ProviderImageRequest $request): ImageResult
+    public function generate(ProviderImageRequestInterface $request): ImageResultInterface
     {
-        $input = $request->request;
+        $input = $request->getRequest();
         $editing = $input->getImages() !== [];
 
-        if ($editing && $request->model->supports(Capability::VISION) === false) {
+        if ($editing && $request->getModel()->supports(Capability::VISION) === false) {
             throw new InvalidArgumentException('Image editing requires a model supporting image input.');
         }
 
@@ -48,7 +49,7 @@ readonly class OpenAiImages implements ImageProviderInterface
             throw new InvalidArgumentException('OpenAI image editing supports at most 16 input images.');
         }
 
-        if ($request->model->supports(Capability::IMAGE_OUTPUT) === false || $input->getCount() > 10) {
+        if ($request->getModel()->supports(Capability::IMAGE_OUTPUT) === false || $input->getCount() > 10) {
             throw new InvalidArgumentException('Unsupported image model capability or count.');
         }
         $options = $input->getOptions();
@@ -84,30 +85,30 @@ readonly class OpenAiImages implements ImageProviderInterface
             }
             $options['size'] = $this->size($input->getAspectRatio());
         }
-        $body = ['model' => $request->model->getName(), 'prompt' => $input->getPrompt(), 'n' => $input->getCount(), ...$options];
+        $body = ['model' => $request->getModel()->getName(), 'prompt' => $input->getPrompt(), 'n' => $input->getCount(), ...$options];
 
         if ($editing) {
             $body['images'] = [];
         }
 
-        foreach ($request->model->getUnsupportedParameters() as $field) {
+        foreach ($request->getModel()->getUnsupportedParameters() as $field) {
             // The image count is always sent and is not a sampling parameter, although a non-tunable model lists "n".
             if ($field !== 'n' && array_key_exists($field, $body)) {
                 throw new InvalidArgumentException(sprintf('Image parameter "%s" is unsupported by this model.', $field));
             }
         }
 
-        foreach ($request->model->getParameterValues() as $field => $values) {
+        foreach ($request->getModel()->getParameterValues() as $field => $values) {
             if (isset($body[$field]) && !in_array($body[$field], $values, true)) {
                 throw new InvalidArgumentException(sprintf('Image parameter "%s" has an unsupported value.', $field));
             }
         }
 
         foreach ($input->getImages() as $image) {
-            if (!in_array($image->mimeType, ['image/png', 'image/jpeg', 'image/webp'], true)) {
+            if (!in_array($image->getMimeType(), ['image/png', 'image/jpeg', 'image/webp'], true)) {
                 throw new InvalidArgumentException('OpenAI image inputs must use PNG, JPEG or WebP.');
             }
-            $url = sprintf('data:%s;base64,%s', $image->mimeType, $image->getBase64());
+            $url = sprintf('data:%s;base64,%s', $image->getMimeType(), $image->getBase64());
 
             if (strlen($url) > 20971520) {
                 throw new InvalidArgumentException('OpenAI image input data URLs must not exceed 20971520 characters.');
@@ -131,7 +132,7 @@ readonly class OpenAiImages implements ImageProviderInterface
                 if (!in_array($format, ['png', 'jpeg', 'webp'], true)) {
                     throw new InvalidArgumentException('Unknown image response format.');
                 }
-                $images[] = new ImageAsset('image/' . $format, $image['b64_json'] ?? throw new InvalidArgumentException('Missing image data.'));
+                $images[] = ImageAsset::fromBase64($image['b64_json'] ?? throw new InvalidArgumentException('Missing image data.'), 'image/' . $format);
             }
             $usage = $data['usage'] ?? [];
 
@@ -149,7 +150,7 @@ readonly class OpenAiImages implements ImageProviderInterface
                 $images,
                 new TokenUsage($usage['input_tokens'] ?? null, $usage['output_tokens'] ?? null, $usage['total_tokens'] ?? null),
                 $this->id,
-                $request->model->getName(),
+                $request->getModel()->getName(),
                 $response->getHeaderLine('x-request-id') ?: null
             );
         } catch (Throwable $failure) {

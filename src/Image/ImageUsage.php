@@ -32,7 +32,7 @@ readonly class ImageUsage implements ImageGeneratorInterface
         }
         $result = $response->getResult();
         $tokens = UsageRecord::fromTokens($id, $response->getUsage());
-        $this->collector->add(new UsageRecord($id, [...$tokens->getMeasurements(), new Measurement('output', 'image', count($response->getImages()))], $result->providerId, $result->modelName), 'image');
+        $this->collector->add(new UsageRecord($id, [...$tokens->getMeasurements(), new Measurement('output', 'image', count($response->getImages()))], $result->getProviderId(), $result->getModelName()), 'image');
 
         return $response;
     }

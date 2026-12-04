@@ -126,10 +126,10 @@ class OpenAiImagesTest extends TestCase
             $this->assertSame('1536x1024', $body['size']);
 
             foreach ($images as $index => $image) {
-                $this->assertSame(['image_url' => sprintf('data:%s;base64,%s', $image->mimeType, base64_encode($image->getBytes()))], $body['images'][$index]);
+                $this->assertSame(['image_url' => sprintf('data:%s;base64,%s', $image->getMimeType(), base64_encode($image->getBytes()))], $body['images'][$index]);
             }
             $this->assertSame('first', $result->getImages()[0]->getBytes());
-            $this->assertSame('image/webp', $result->getImages()[0]->mimeType);
+            $this->assertSame('image/webp', $result->getImages()[0]->getMimeType());
             $this->assertSame(5, $result->getUsage()->getPromptTokens());
             $this->assertSame(10, $result->getUsage()->getCompletionTokens());
             $this->assertSame(15, $result->getUsage()->getTotalTokens());
@@ -166,7 +166,7 @@ class OpenAiImagesTest extends TestCase
         $generator = new ImageGenerator(new OpenAiImages('key', $this->client([new Response($body)], $requests)), new Model('custom'));
         $response = $generator->generate('Draw');
         $this->assertSame('first', $response->getImages()[0]->getBytes());
-        $this->assertSame('image/png', $response->getImages()[0]->mimeType);
+        $this->assertSame('image/png', $response->getImages()[0]->getMimeType());
         $this->assertNull($response->getUsage()->getTotalTokens());
         $this->assertNull($response->getUsage()->getPromptTokens());
         $this->assertNull($response->getUsage()->getCompletionTokens());
@@ -180,7 +180,7 @@ class OpenAiImagesTest extends TestCase
         $response = (new ImageGenerator(new OpenAiImages('key', $this->client([$this->images()], $requests)), new Model('gpt-image-1.5')))->generate(new ImageRequest('A farm', 2, ['output_format' => 'png']));
         $this->assertCount(2, $response->getImages());
         $this->assertSame('first', $response->getImages()[0]->getBytes());
-        $this->assertSame('image/png', $response->getImages()[0]->mimeType);
+        $this->assertSame('image/png', $response->getImages()[0]->getMimeType());
         $this->assertSame('https://api.openai.com/v1/images/generations', $requests[0]['uri']);
         $this->assertSame('Bearer key', $requests[0]['authorization']);
         $this->assertSame(2, $requests[0]['body']['n']);

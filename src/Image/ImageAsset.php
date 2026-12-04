@@ -33,20 +33,58 @@ readonly class ImageAsset
         return new self($mimeType, localPath: $local);
     }
 
-    public function __construct(
-        public ?string $mimeType,
-        public ?string $base64 = null,
-        public ?string $url = null,
-        public ?string $localPath = null,
+    /**
+     * Keep inline base64 image data as supplied.
+     *
+     * @throws InvalidArgumentException For empty or invalid base64 data, or a non-image MIME type.
+     */
+    public static function fromBase64(string $base64, string $mimeType): self
+    {
+        return new self($mimeType, $base64);
+    }
+
+    /**
+     * Reference an image by URL; the URL is never fetched.
+     *
+     * @param string|null $mimeType Image MIME type, or null when unknown.
+     * @throws InvalidArgumentException For an empty URL or a non-image MIME type.
+     */
+    public static function fromUrl(string $url, ?string $mimeType = null): self
+    {
+        return new self($mimeType, url: $url);
+    }
+
+    private function __construct(
+        private ?string $mimeType,
+        private ?string $base64 = null,
+        private ?string $url = null,
+        private ?string $localPath = null,
     ) {
-        if (count(array_filter([$base64, $url, $localPath], static fn (?string $value): bool => $value !== null)) !== 1
-            || ($mimeType !== null && !str_starts_with($mimeType, 'image/'))
-            || ($base64 !== null && ($base64 === '' || $mimeType === null || base64_decode($base64, true) === false))
-            || ($localPath !== null && ($mimeType === null || !preg_match('~^image/[a-zA-Z0-9][a-zA-Z0-9.+-]*$~D', $mimeType)
-                || realpath($localPath) !== $localPath || !is_file($localPath) || !is_readable($localPath)))
-            || ($url !== null && $url === '')) {
+        // The named constructors pass exactly one source, and fromLocalFile() has already resolved its path.
+        if (($mimeType !== null && !str_starts_with($mimeType, 'image/'))
+            || ($base64 !== null && ($base64 === '' || base64_decode($base64, true) === false))
+            || ($localPath !== null && !preg_match('~^image/[a-zA-Z0-9][a-zA-Z0-9.+-]*$~D', $mimeType ?? ''))
+            || $url === '') {
             throw new InvalidArgumentException('An image requires valid base64 data, an absolute local file path with an image MIME type, or a URL.');
         }
+    }
+
+    /** @return string|null Image MIME type; null only for a URL of unknown type. */
+    public function getMimeType(): ?string
+    {
+        return $this->mimeType;
+    }
+
+    /** @return string|null URL reference, or null for inline data and local files. */
+    public function getUrl(): ?string
+    {
+        return $this->url;
+    }
+
+    /** @return string|null Absolute local file path, or null for inline data and URLs. */
+    public function getLocalPath(): ?string
+    {
+        return $this->localPath;
     }
 
     /** @throws RuntimeException When a local file is missing, unreadable or empty at read time. */

@@ -22,10 +22,9 @@ class ImageInputTest extends TestCase
         $first = ImageAsset::fromLocalFile($path, 'image/png');
         $second = ImageAsset::fromBytes('second image', 'image/webp');
         $request = new ImageRequest('Use both references', images: [$first, $second]);
-        $this->assertSame(realpath($path), $first->localPath);
-        $this->assertNull($first->base64);
+        $this->assertSame(realpath($path), $first->getLocalPath());
         $this->assertSame(file_get_contents($path), $first->getBytes());
-        $this->assertSame('image/png', $first->mimeType);
+        $this->assertSame('image/png', $first->getMimeType());
         $this->assertSame([$first, $second], $request->getImages());
         $this->assertSame('second image', $second->getBytes());
         $this->assertSame([], (new ImageRequest('Text only', 1, [], '1:1'))->getImages());
@@ -34,12 +33,12 @@ class ImageInputTest extends TestCase
     /** @return iterable<string, array{array}> */
     public static function invalidInputs(): iterable
     {
-        yield 'remote URL' => [[new ImageAsset('image/png', url: 'https://example.test/image.png')]];
+        yield 'remote URL' => [[ImageAsset::fromUrl('https://example.test/image.png', 'image/png')]];
         yield 'untyped entry' => [['image.png']];
         yield 'map instead of list' => [['reference' => ImageAsset::fromBytes('image', 'image/png')]];
-        yield 'empty MIME subtype' => [[new ImageAsset('image/', base64_encode('image'))]];
-        yield 'MIME parameters' => [[new ImageAsset('image/png; charset=utf-8', base64_encode('image'))]];
-        yield 'empty decoded bytes' => [[new ImageAsset('image/png', ' ')]];
+        yield 'empty MIME subtype' => [[ImageAsset::fromBase64(base64_encode('image'), 'image/')]];
+        yield 'MIME parameters' => [[ImageAsset::fromBase64(base64_encode('image'), 'image/png; charset=utf-8')]];
+        yield 'empty decoded bytes' => [[ImageAsset::fromBase64(' ', 'image/png')]];
     }
 
     #[DataProvider('invalidInputs')]
@@ -83,7 +82,6 @@ class ImageInputTest extends TestCase
             $this->assertSame(base64_encode('first contents'), $image->getBase64());
             file_put_contents($path, 'changed contents');
             $this->assertSame('changed contents', $image->getBytes());
-            $this->assertNull($image->base64);
         } finally {
             unlink($path);
         }
