@@ -46,7 +46,7 @@ Conversation history is immutable. A response is not a mutable request: `reply()
 | `Model\ModelInfo` (`inputCost`, `outputCost`) | `Model\Model` for technical metadata, with an optional `Usage\Pricing\Pricing` (`pricing:` argument) |
 | Labels, quality/cost tiers, scores, selection strategies | Application-owned model selection |
 | `MessageFactory::create()`, `ContentFactory::create()` | Build `UserMessage`, `SystemMessage`, `AssistantMessage`, `Tool\ToolResult` and the content classes directly |
-| `ReasoningEffort::fallback()`, `ServiceTier::fallback()` | Removed: the library no longer lowers a value to a supported one. An unsupported reasoning effort is rejected with `InvalidArgumentException` |
+| `ReasoningEffort::fallback()`, `ServiceTier::fallback()` | Removed. Mistral, which only switches reasoning on or off, sends `high` for every level except `NONE`; 1.x lowered `MEDIUM` and `LOW` to `none`. Other providers reject a level they do not support |
 | `Capability::defaults()` | Removed: capabilities left as `null` mean unknown |
 | `Capability::multipleFromString()` | `array_map(Capability::from(...), $names)` |
 

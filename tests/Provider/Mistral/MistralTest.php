@@ -30,6 +30,7 @@ use ByCerfrance\LlmApiLib\Payload\ChatPayload;
 use ByCerfrance\LlmApiLib\Payload\ModelChatBuilder;
 use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
+use ByCerfrance\LlmApiLib\Provider\FailoverProvider;
 use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\Mistral\Mistral;
@@ -38,6 +39,7 @@ use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
+use ByCerfrance\LlmApiLib\Tests\Fixture\ScriptedChatProvider;
 use ByCerfrance\LlmApiLib\Tests\Provider\OpenAiCompatible\OpenAiCompatibleTestCase;
 use ByCerfrance\LlmApiLib\Tool\AbstractTool;
 use ByCerfrance\LlmApiLib\Tool\InvocationRegistry;
@@ -77,6 +79,8 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(JsonTransport::class)]
 #[UsesClass(ChatContentBuilder::class)]
 #[UsesClass(ProviderChatRequest::class)]
+#[UsesClass(FailoverProvider::class)]
+#[UsesClass(FailureKind::class)]
 #[UsesClass(ProviderException::class)]
 #[UsesClass(JsonSchemaArgumentsValidator::class)]
 #[UsesClass(ToolExecutor::class)]
@@ -150,7 +154,8 @@ class MistralTest extends OpenAiCompatibleTestCase
     /** @return iterable<string, array{array<string, mixed>}> */
     public static function incompatibleOptions(): iterable
     {
-        yield 'reasoning degradation' => [['reasoning_effort' => 'medium']];
+        yield 'unknown reasoning effort' => [['reasoning_effort' => 'turbo']];
+        yield 'reasoning effort of another type' => [['reasoning_effort' => 3]];
         yield 'duplicate maximum' => [['max_completion_tokens' => 20, 'max_tokens' => 10]];
         yield 'invalid native maximum' => [['max_tokens' => -1]];
         yield 'duplicate seed' => [['seed' => 7, 'random_seed' => 8]];
@@ -246,6 +251,61 @@ class MistralTest extends OpenAiCompatibleTestCase
         $response = (new Chat(new Mistral('key', $client, logger: $logger), new Model('model')))
             ->chat(new ChatRequest(new Conversation(['Hi']), serviceTier: ServiceTier::FLEX));
         $this->assertNull($response->getResult()->getServiceTier());
+    }
+
+    /** @return iterable<string, array{ReasoningEffort, string, bool}> */
+    public static function reasoningEfforts(): iterable
+    {
+        yield 'none' => [ReasoningEffort::NONE, 'none', false];
+        yield 'minimal' => [ReasoningEffort::MINIMAL, 'high', true];
+        yield 'low' => [ReasoningEffort::LOW, 'high', true];
+        yield 'medium' => [ReasoningEffort::MEDIUM, 'high', true];
+        yield 'high' => [ReasoningEffort::HIGH, 'high', false];
+        yield 'xhigh' => [ReasoningEffort::XHIGH, 'high', true];
+    }
+
+    #[DataProvider('reasoningEfforts')]
+    public function testReasoningEffortIsReducedToOnOrOff(ReasoningEffort $requested, string $sent, bool $adjusted): void
+    {
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($adjusted ? $this->once() : $this->never())->method('warning')->with(
+            'Reasoning effort adjusted to a level the provider supports.',
+            ['requested' => $requested->value, 'sent' => $sent, 'model' => 'model']
+        );
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request) use ($sent): ResponseInterface {
+                $this->assertSame($sent, json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR)['reasoning_effort']);
+
+                return $this->response();
+            },
+        );
+        (new Chat(new Mistral('key', $client, logger: $logger), new Model('model')))
+            ->chat(new ChatRequest(new Conversation(['Hi']), reasoningEffort: $requested));
+    }
+
+    public function testNativeReasoningEffortLevelIsReducedWithoutLogger(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request): ResponseInterface {
+                $this->assertSame('high', json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR)['reasoning_effort']);
+
+                return $this->response();
+            },
+        );
+        (new Chat(new Mistral('key', $client, extraBody: ['reasoning_effort' => 'medium']), new Model('model')))->chat('Hi');
+    }
+
+    public function testFailoverReachesMistralWithAnEffortItDoesNotKnow(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn($this->response());
+        $primary = new ScriptedChatProvider([ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503)]);
+        $response = (new Chat(new FailoverProvider($primary, new Mistral('key', $client)), new Model('model'), reasoningEffort: ReasoningEffort::MEDIUM))->chat('Hi');
+
+        $this->assertSame('Mistral', $response->getResult()->getProviderId());
+        $this->assertSame(ReasoningEffort::MEDIUM, $primary->requests[0]->getRequest()->getReasoningEffort());
     }
 
     public function testReasoningChunksAreReducedToTheAnswerText(): void

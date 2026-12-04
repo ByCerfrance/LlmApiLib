@@ -53,11 +53,13 @@ $chat->chat($request); // Inherits HIGH from the chat.
 $chat->chat($request->withReasoningEffort(ReasoningEffort::NONE));
 ```
 
-The levels are `NONE`, `MINIMAL`, `LOW`, `MEDIUM`, `HIGH` and `XHIGH`. Which ones are accepted depends on the provider and the model: Mistral accepts only `HIGH` and `NONE`, and `MINIMAL` is an OpenAI level that the Gemini compatibility endpoint rejects. The library does not replace an unsupported level with another one.
+The levels are `NONE`, `MINIMAL`, `LOW`, `MEDIUM`, `HIGH` and `XHIGH`. Which ones are accepted depends on the provider and the model. For example, `MINIMAL` is an OpenAI level that the Gemini compatibility endpoint rejects.
+
+Mistral only switches reasoning on or off. `NONE` is sent as `none`, and every other level is sent as `high`, so `LOW` or `MINIMAL` cost more reasoning there than the name suggests. When the level changes, the provider's logger receives a warning with the requested and the sent level. For other providers, the library does not replace an unsupported level with another one.
 
 `ReasoningEffort::NONE` explicitly requests no reasoning and must be supported by the provider and model. A `null` request value inherits the chat default; if neither sets an effort, the library omits `reasoning_effort`.
 
-With `FailoverProvider`, choose a default supported by every route. An inherited effort is validated like an explicit one: if a fallback rejects it, the call fails with `InvalidArgumentException`. For example, leave the default unset when a route uses `GoogleNative`, which exposes its own native thinking options.
+With `FailoverProvider`, choose a default supported by every route. An inherited effort is validated like an explicit one: if a fallback rejects it, the call fails when that fallback is tried, during the outage of the first route. A Mistral route accepts every level, as described above. For example, leave the default unset when a route uses `GoogleNative`, which exposes its own native thinking options.
 
 ## Declare known model metadata
 
