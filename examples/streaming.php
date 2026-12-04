@@ -8,8 +8,7 @@ use Berlioz\Http\Client\Adapter\CurlAdapter;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEventType;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
 use ByCerfrance\LlmApiLib\Model\Model;
-use ByCerfrance\LlmApiLib\Provider\OpenAi\StreamingOpenAi;
-use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
+use ByCerfrance\LlmApiLib\Provider\OpenAi\OpenAi;
 use ByCerfrance\LlmApiLib\Transport\StreamingResponseInterface;
 use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use Override;
@@ -20,7 +19,8 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 $live = in_array('--live', $argv, true);
 $key = $live ? (getenv('OPENAI_API_KEY') ?: getenv('OPENAI_APIKEY') ?: throw new RuntimeException('Set OPENAI_API_KEY for live streaming.')) : 'unused-demo-key';
-$transport = $live ? new CurlStreamingTransport() : new class () implements StreamingTransportInterface {
+// A live run keeps the default transport, CurlStreamingTransport.
+$transport = $live ? null : new class () implements StreamingTransportInterface {
     #[Override]
     public function open(RequestInterface $request): StreamingResponseInterface
     {
@@ -59,7 +59,7 @@ $transport = $live ? new CurlStreamingTransport() : new class () implements Stre
         };
     }
 };
-$chat = new StreamingChat(new StreamingOpenAi($key, new CurlAdapter(), $transport), new Model(getenv('OPENAI_MODEL') ?: 'gpt-4.1-mini'));
+$chat = new StreamingChat(new OpenAi($key, new CurlAdapter(), streamingTransport: $transport), new Model(getenv('OPENAI_MODEL') ?: 'gpt-4.1-mini'));
 $stream = $chat->stream('Say hello briefly.');
 
 try {

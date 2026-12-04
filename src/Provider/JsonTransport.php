@@ -83,14 +83,29 @@ readonly class JsonTransport
      */
     public function decode(ResponseInterface $response, string $provider): array
     {
+        return $this->decodeBody(
+            (string) $response->getBody(),
+            $provider,
+            ProviderException::requestIdFrom($response->getHeaderLine(...)),
+        );
+    }
+
+    /**
+     * Decode a JSON body received outside a PSR-7 response, e.g. read from a stream.
+     *
+     * @return array<mixed>
+     * @throws ProviderException
+     */
+    public function decodeBody(#[SensitiveParameter] string $body, string $provider, ?string $requestId = null): array
+    {
         try {
-            $data = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $failure) {
             throw new ProviderException(
                 'The provider returned invalid JSON.',
                 previous: $failure,
                 kind: FailureKind::INVALID_RESPONSE,
-                requestId: ProviderException::requestIdFrom($response->getHeaderLine(...)),
+                requestId: $requestId,
                 providerId: $provider
             );
         }
@@ -99,7 +114,7 @@ readonly class JsonTransport
             throw new ProviderException(
                 'Expected a JSON response object.',
                 kind: FailureKind::INVALID_RESPONSE,
-                requestId: ProviderException::requestIdFrom($response->getHeaderLine(...)),
+                requestId: $requestId,
                 providerId: $provider
             );
         }

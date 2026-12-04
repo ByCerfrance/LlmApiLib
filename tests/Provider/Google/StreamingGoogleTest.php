@@ -12,6 +12,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
+use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Payload\BuildContext;
@@ -21,7 +22,6 @@ use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
 use ByCerfrance\LlmApiLib\Provider\Google\Google;
 use ByCerfrance\LlmApiLib\Provider\Google\GoogleChatBuilder;
-use ByCerfrance\LlmApiLib\Provider\Google\StreamingGoogle;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
@@ -41,7 +41,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Http\Client\ClientInterface;
 
-#[CoversClass(StreamingGoogle::class)]
+#[CoversClass(Google::class)]
 #[UsesClass(ChatRequest::class)]
 #[UsesClass(Conversation::class)]
 #[UsesClass(AssistantMessage::class)]
@@ -50,6 +50,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(UserMessage::class)]
 #[UsesClass(FinishReason::class)]
 #[UsesClass(StreamControl::class)]
+#[UsesClass(NullContent::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(Model::class)]
 #[UsesClass(BuildContext::class)]
@@ -67,13 +68,12 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
 #[UsesClass(TokenUsage::class)]
-#[UsesClass(Google::class)]
 #[UsesClass(GoogleChatBuilder::class)]
 class StreamingGoogleTest extends StreamingOpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client, StreamingTransportInterface $transport): StreamingChatProviderInterface
     {
-        return new StreamingGoogle('key', $client, $transport);
+        return new Google('key', $client, streamingTransport: $transport);
     }
 
     protected function getEndpoint(): string
@@ -83,7 +83,7 @@ class StreamingGoogleTest extends StreamingOpenAiCompatibleTestCase
 
     protected function getExpectedId(): string
     {
-        return 'StreamingGoogle';
+        return 'Google';
     }
 
     public function testWholeToolCallsWithoutIndexAreKeptInOrder(): void

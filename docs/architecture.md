@@ -28,8 +28,8 @@ src/
 ├── Payload/                   Generic payload serialization and model constraints
 ├── Transport/                 Progressive HTTP (cURL) and SSE decoding
 ├── Provider/                  Provider contracts, exceptions and decorators
-│   ├── OpenAiCompatible/      Shared OpenAI-compatible protocol, streaming and Generic endpoint
-│   ├── OpenAi/                OpenAI chat, streaming and images
+│   ├── OpenAiCompatible/      Shared OpenAI-compatible protocol, synchronous and streamed, and Generic endpoint
+│   ├── OpenAi/                OpenAI chat and images
 │   ├── Google/                Google compatibility endpoint and native Gemini
 │   ├── Mistral/
 │   └── Ovh/

@@ -10,6 +10,7 @@ use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientExceptionInterface;
@@ -105,6 +106,38 @@ class JsonTransportTest extends TestCase
             $trace = $this->transportFrames($failure);
             $this->assertStringNotContainsString('secret', $trace);
             $this->assertStringNotContainsString('Bearer key', $trace);
+        }
+    }
+
+    public function testResponseAndStreamedBodyAreDecodedAlike(): void
+    {
+        $transport = new JsonTransport($this->createStub(ClientInterface::class));
+
+        $this->assertSame(['a' => 1], $transport->decode(new Response('{"a":1}'), 'provider'));
+        $this->assertSame(['a' => 1], $transport->decodeBody('{"a":1}', 'provider'));
+    }
+
+    #[TestWith(['{"secret":', 'The provider returned invalid JSON.'])]
+    #[TestWith(['"secret"', 'Expected a JSON response object.'])]
+    public function testUndecodableBodyKeepsTheRequestIdButNotTheBody(string $body, string $message): void
+    {
+        $transport = new JsonTransport($this->createStub(ClientInterface::class));
+        $attempts = [
+            static fn (): array => $transport->decode(new Response($body, headers: ['x-request-id' => 'req-1']), 'provider'),
+            static fn (): array => $transport->decodeBody($body, 'provider', 'req-1'),
+        ];
+
+        foreach ($attempts as $attempt) {
+            try {
+                $attempt();
+                $this->fail('An undecodable body must be rejected.');
+            } catch (ProviderException $failure) {
+                $this->assertSame($message, $failure->getMessage());
+                $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+                $this->assertSame('req-1', $failure->getRequestId());
+                $this->assertSame('provider', $failure->getProviderId());
+                $this->assertStringNotContainsString('secret', $this->transportFrames($failure));
+            }
         }
     }
 

@@ -33,11 +33,13 @@ use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
+use Psr\Http\Message\UriInterface;
 
 #[CoversClass(AbstractOpenAiCompatible::class)]
 #[UsesClass(NullPromptNormalizer::class)]
@@ -96,5 +98,30 @@ class GenericTest extends OpenAiCompatibleTestCase
         );
         $result = (new Chat(new Generic('https://example.test/chat', 'key', $client, id: 'custom'), new Model('model')))->chat('Hi');
         $this->assertSame('custom', $result->getResult()->getProviderId());
+    }
+
+    public function testAnonymousSubclassTakesTheIdOfItsNamedParent(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $provider = new readonly class ('https://example.test/chat', 'key', $client) extends Generic {};
+        $direct = new readonly class ('key', $client) extends AbstractOpenAiCompatible {
+            #[Override]
+            protected function createUri(): UriInterface
+            {
+                return Uri::createFromString('https://example.test/chat');
+            }
+        };
+
+        $this->assertSame('Generic', $provider->getId());
+        $this->assertSame('AbstractOpenAiCompatible', $direct->getId());
+    }
+
+    public function testSubclassInTheGlobalNamespaceTakesItsClassNameAsId(): void
+    {
+        // Declared without a namespace, so it cannot be autoloaded.
+        require_once __DIR__ . '/Fixture/GlobalNamespaceProvider.php';
+        $provider = new \GlobalNamespaceProvider('https://example.test/chat', 'key', $this->createStub(ClientInterface::class));
+
+        $this->assertSame('GlobalNamespaceProvider', $provider->getId());
     }
 }
