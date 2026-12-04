@@ -38,6 +38,8 @@ class CurlStreamingResponse implements StreamingResponseInterface
             CURLOPT_CUSTOMREQUEST => $request->getMethod(), CURLOPT_HTTPHEADER => $headers,
             CURLOPT_POSTFIELDS => (string) $request->getBody(), CURLOPT_TIMEOUT_MS => $timeoutMs,
             CURLOPT_CONNECTTIMEOUT_MS => $connectTimeoutMs, CURLOPT_FOLLOWLOCATION => false,
+            // Keep a proxy's "200 Connection established" block out of the callbacks: it is not the response.
+            CURLOPT_SUPPRESS_CONNECT_HEADERS => true,
             CURLOPT_WRITEFUNCTION => function (CurlHandle $handle, string $bytes): int {
                 $this->queue[] = $bytes;
 
