@@ -16,32 +16,4 @@ enum Capability: string
     case TOOLS = 'tools';
     case VIDEO = 'video';
     case VISION = 'vision';
-
-    /**
-     * Defaults capabilities.
-     *
-     * @return Capability[]
-     */
-    public static function defaults(): array
-    {
-        return [self::TEXT, self::JSON_OUTPUT];
-    }
-
-    /**
-     * Multiple from string.
-     *
-     * @param string $value
-     * @param string $separator
-     *
-     * @return self[]
-     */
-    public static function multipleFromString(string $value, string $separator = ' '): array
-    {
-        $value = explode($separator, $value);
-        $value = array_map('trim', $value);
-        $value = array_unique(array_filter($value));
-        $value = array_map(fn (string $v) => self::from($v), $value);
-
-        return array_values($value);
-    }
 }

@@ -192,7 +192,7 @@ Rules:
     `TextContent` from a string, OpenAI-compatible providers create a `JsonTransport`)
   - Parent classes of instantiated classes (e.g., `AbstractTool` when instantiating `Tool`)
   - Enums used during execution (e.g., `RoleEnum`, `Capability`)
-  - Factory classes called by the code under test (e.g., `ContentFactory` called by `MessageFactory`)
+  - Builders and helpers called by the code under test (e.g., `PayloadBuilder` called by a provider)
 
 When adding a new test or modifying existing code, trace the execution path and ensure all touched
 classes from `src/` are declared. Without a coverage driver, a missing `#[UsesClass]` passes locally but
@@ -249,5 +249,4 @@ src/
   `normalizeStreamDelta()` and `completeStreamMessage()`.
 - **Builder**: `PayloadBuilder` recursively resolves `JsonSerializable` objects; provider-specific builders override via `supports()`/`build()`.
 - **Immutable Value Objects**: `ChatRequest`, `Conversation`, messages, content classes -- all `readonly` with `with*()` methods.
-- **Factory**: `ContentFactory::create()` dispatches content creation via `match(true)`.
 - **Lazy Initialization**: `AbstractLazyToolCollection::ensureInitialized()` discovers remote tools (MCP handshake, OpenAPI parsing) on first access.

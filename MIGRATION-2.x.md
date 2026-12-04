@@ -45,6 +45,10 @@ Conversation history is immutable. A response is not a mutable request: `reply()
 | `Usage\UsageInterface` / `Usage\Usage` | `Usage\TokenUsageInterface` / `Usage\TokenUsage`; the getters return `?int`: an unknown count is null, not zero |
 | `Model\ModelInfo` (`inputCost`, `outputCost`) | `Model\Model` for technical metadata, with an optional `Usage\Pricing\Pricing` (`pricing:` argument) |
 | Labels, quality/cost tiers, scores, selection strategies | Application-owned model selection |
+| `MessageFactory::create()`, `ContentFactory::create()` | Build `UserMessage`, `SystemMessage`, `AssistantMessage`, `Tool\ToolResult` and the content classes directly |
+| `ReasoningEffort::fallback()`, `ServiceTier::fallback()` | Removed: the library no longer lowers a value to a supported one. An unsupported reasoning effort is rejected with `InvalidArgumentException` |
+| `Capability::defaults()` | Removed: capabilities left as `null` mean unknown |
+| `Capability::multipleFromString()` | `array_map(Capability::from(...), $names)` |
 
 `GuardException::getMessage()` is now the fixed text `Chat response rejected by guard.`, not the guard's own message. The exception thrown by the guard is in `getPrevious()`.
 

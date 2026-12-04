@@ -17,19 +17,4 @@ enum ServiceTier: string
     case DEFAULT = 'default';
     case FLEX = 'flex';
     case PRIORITY = 'priority';
-
-    /**
-     * Get the fallback tier.
-     *
-     * @return self|null
-     */
-    public function fallback(): ?self
-    {
-        return match ($this) {
-            self::PRIORITY => self::AUTO,
-            self::FLEX => self::AUTO,
-            self::AUTO => self::DEFAULT,
-            self::DEFAULT => null,
-        };
-    }
 }
