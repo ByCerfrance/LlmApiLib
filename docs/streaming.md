@@ -57,18 +57,19 @@ The ordinary PSR-18 client remains available for synchronous calls. Streaming us
 
 ## Configure the streaming transport
 
-`CurlStreamingTransport` takes two timeouts in milliseconds:
+`CurlStreamingTransport` takes three timeouts in milliseconds:
 
 ```php
-$transport = new CurlStreamingTransport(timeoutMs: 300000, connectTimeoutMs: 10000);
+$transport = new CurlStreamingTransport(idleTimeoutMs: 300000, connectTimeoutMs: 10000, totalTimeoutMs: null);
 ```
 
 | Argument | Default | Meaning |
 | --- | --- | --- |
-| `timeoutMs` | `120000` | Limit for the whole transfer, from the request to the last byte |
+| `idleTimeoutMs` | `120000` | Longest silence accepted while waiting for data, before the response and between two fragments |
 | `connectTimeoutMs` | `10000` | Limit for establishing the connection |
+| `totalTimeoutMs` | `null` | Limit for the whole transfer, from the request to the last byte; no limit by default |
 
-`timeoutMs` is not an idle timeout: a stream that lasts longer is cut, even while text is still arriving. The provider then throws a `ProviderException` of kind `TRANSPORT`. Raise it when answers can take longer.
+A stream can last as long as data keeps arriving. A model that reasons without emitting anything for longer than `idleTimeoutMs` is cut: raise it for such models. When a timeout is reached, the provider throws a `ProviderException` of kind `TRANSPORT`.
 
 The transport opens its own cURL handle. It does not reuse the configuration of the PSR-18 client: a proxy or TLS options set on that client do not apply to streamed calls.
 
