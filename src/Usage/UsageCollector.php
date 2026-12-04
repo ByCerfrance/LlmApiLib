@@ -44,7 +44,7 @@ class UsageCollector
         if ($this->retainDetails) {
             $known = $this->records[$record->id] ?? null;
 
-            if ($known !== null && $known != $record) {
+            if ($known !== null && !$known->equals($record)) {
                 throw new InvalidArgumentException('A usage identity cannot describe different consumption.');
             }
             $this->records[$record->id] = $record;

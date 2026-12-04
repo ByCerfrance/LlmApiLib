@@ -6,6 +6,7 @@ namespace ByCerfrance\LlmApiLib\Tests\Chat\Streaming;
 
 use ByCerfrance\LlmApiLib\Chat\ChatRequest;
 use ByCerfrance\LlmApiLib\Chat\ChatResponse;
+use ByCerfrance\LlmApiLib\Chat\ChatResponseInterface;
 use ByCerfrance\LlmApiLib\Chat\ChatUsage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
@@ -51,6 +52,7 @@ use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
 use ByCerfrance\LlmApiLib\Usage\UsageSnapshot;
 use ByCerfrance\LlmApiLib\Usage\UsageTotal;
+use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -272,6 +274,29 @@ class StreamingChatTest extends TestCase
             $this->assertSame(['text.delta'], $types);
             $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
             $this->assertSame(1, $provider->released);
+        }
+    }
+
+    public function testStreamingGuardThrowingAnyExceptionRejectsTheResponse(): void
+    {
+        $provider = new ScriptedStreamingProvider([
+            ScriptedStreamingProvider::turn(ScriptedChatProvider::answer('not json', usage: new TokenUsage(10, 5, 15)), 'not json'),
+        ]);
+        $collector = new UsageCollector();
+        $chat = new StreamingGuardChat(
+            new StreamingChatUsage(new StreamingChat($provider, new Model('model')), $collector),
+            static function (ChatResponseInterface $response): void {
+                json_decode((string) $response->getText(), flags: JSON_THROW_ON_ERROR);
+            }
+        );
+
+        try {
+            iterator_to_array($chat->stream('Hi'), false);
+            $this->fail('A guard throwing a JsonException must reject the response.');
+        } catch (GuardException $failure) {
+            $this->assertInstanceOf(JsonException::class, $failure->getPrevious());
+            $this->assertSame('not json', $failure->getResponse()->getText());
+            $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
         }
     }
 

@@ -82,6 +82,7 @@ readonly class ImageUrlContent implements ContentInterface
                     'jpg', 'jpeg' => 'image/jpeg',
                     'png' => 'image/png',
                     'webp' => 'image/webp',
+                    default => throw new RuntimeException(sprintf('Unsupported image format "%s"', $format)),
                 },
                 self::gdImageToBase64($image, $maxSize, $format, $quality),
             ),

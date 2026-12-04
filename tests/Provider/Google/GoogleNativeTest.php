@@ -560,6 +560,40 @@ class GoogleNativeTest extends TestCase
         $this->assertSame('Once upon', $response->getText());
     }
 
+    public function testChatWithoutVisibleOutputKeepsTheReportedUsage(): void
+    {
+        $requests = [];
+        $thought = new Response(json_encode(['candidates' => [['content' => ['role' => 'model', 'parts' => [['text' => 'Thinking', 'thought' => true]]],
+            'finishReason' => 'STOP']], 'usageMetadata' => ['promptTokenCount' => 10, 'candidatesTokenCount' => 20, 'totalTokenCount' => 30]], JSON_THROW_ON_ERROR));
+        $provider = new GoogleNative('key', $this->client([$thought], $requests));
+
+        try {
+            $provider->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Hello']))));
+            $this->fail('A response without visible output must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertSame('Missing visible output.', $failure->getPrevious()?->getMessage());
+            $this->assertSame(30, $failure->getReportedUsage()?->getTotalTokens());
+        }
+    }
+
+    public function testImageResponseWithoutImageKeepsTheReportedUsage(): void
+    {
+        $requests = [];
+        $text = new Response(json_encode(['candidates' => [['content' => ['role' => 'model', 'parts' => [['text' => 'No image']]],
+            'finishReason' => 'STOP']], 'usageMetadata' => ['promptTokenCount' => 10, 'candidatesTokenCount' => 20, 'totalTokenCount' => 30]], JSON_THROW_ON_ERROR));
+        $provider = new GoogleNative('key', $this->client([$text], $requests));
+
+        try {
+            $provider->generate(new ProviderImageRequest(new Model('gemini-3.1-flash-image'), new ImageRequest('Draw')));
+            $this->fail('A response without image must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertSame('The native response contains no image.', $failure->getPrevious()?->getMessage());
+            $this->assertSame(30, $failure->getReportedUsage()?->getTotalTokens());
+        }
+    }
+
     /** @return iterable<string, array{array<string, mixed>, FinishReason, string}> */
     public static function refusedChats(): iterable
     {
