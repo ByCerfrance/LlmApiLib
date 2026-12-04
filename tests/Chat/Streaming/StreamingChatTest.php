@@ -311,6 +311,28 @@ class StreamingChatTest extends TestCase
         $this->assertSame('Done', (string) $response->getResult()->getMessage()->getContent());
     }
 
+    public function testUsageOutsideAStreamingGuardStillCountsTheRejectedResponse(): void
+    {
+        $provider = new ScriptedStreamingProvider([
+            ScriptedStreamingProvider::turn(ScriptedChatProvider::answer('visible', usage: new TokenUsage(10, 5, 15)), 'visible'),
+        ]);
+        $collector = new UsageCollector();
+        $chat = new StreamingChatUsage(
+            new StreamingGuardChat(new StreamingChat($provider, new Model('model')), static function (): void {
+                throw new RuntimeException('Rejected');
+            }),
+            $collector,
+        );
+
+        try {
+            iterator_to_array($chat->stream('Hi'));
+            $this->fail('Guard must reject.');
+        } catch (GuardException) {
+            $this->assertSame(1, $collector->snapshot()->recordCount);
+            $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
+        }
+    }
+
     public function testStreamingGuardRejectsFinalResponseWithoutReplayingText(): void
     {
         $provider = new ScriptedStreamingProvider([
