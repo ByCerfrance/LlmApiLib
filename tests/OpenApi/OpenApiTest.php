@@ -9,32 +9,40 @@ use ByCerfrance\LlmApiLib\OpenApi\OpenApi;
 use ByCerfrance\LlmApiLib\OpenApi\OpenApiTool;
 use ByCerfrance\LlmApiLib\Tool\AbstractLazyToolCollection;
 use ByCerfrance\LlmApiLib\Tool\AbstractTool;
+use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolCollectionInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
+use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use cebe\openapi\spec\OpenApi as OpenApiSpec;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamInterface;
+use ReflectionMethod;
 use RuntimeException;
+use SensitiveParameter;
 
 #[CoversClass(OpenApi::class)]
 #[CoversClass(AbstractLazyToolCollection::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(OpenApiTool::class)]
 #[UsesClass(AbstractTool::class)]
+#[UsesClass(JsonSchemaArgumentsValidator::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(ToolResult::class)]
+#[UsesClass(ToolSchema::class)]
 class OpenApiTest extends TestCase
 {
     /**
      * Create a cebe OpenAPI spec object for testing.
      */
-    private function createSpec(array $paths = [], ?string $serverUrl = null): OpenApiSpec
+    private function createSpec(array $paths = [], ?string $serverUrl = 'https://api.example.com'): OpenApiSpec
     {
         $data = [
             'openapi' => '3.0.0',
@@ -662,5 +670,533 @@ class OpenApiTest extends TestCase
 
         $serialized = $openApi->jsonSerialize();
         $this->assertCount(2, $serialized);
+    }
+
+    // -----------------------------------------------------------------------
+    // Model-controlled arguments
+    // -----------------------------------------------------------------------
+
+    /**
+     * Spec of an operation that updates a project member.
+     */
+    private function createMemberSpec(array $operation = []): OpenApiSpec
+    {
+        return $this->createSpec([
+            '/projects/{projectId}/members/{memberId}' => [
+                'put' => $operation + [
+                    'operationId' => 'updateMember',
+                    'parameters' => [
+                        ['name' => 'projectId', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']],
+                        ['name' => 'memberId', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'string']],
+                    ],
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+    }
+
+    private function createJsonBody(array $schema): array
+    {
+        return ['content' => ['application/json' => ['schema' => $schema]]];
+    }
+
+    public static function provideInvalidPathValues(): iterable
+    {
+        yield 'parent segment' => ['..'];
+        yield 'current segment' => ['.'];
+        yield 'empty string' => [''];
+        yield 'null' => [null];
+        yield 'list' => [['7']];
+    }
+
+    #[DataProvider('provideInvalidPathValues')]
+    public function testInvalidPathParameterThrowsBeforeAnyRequest(mixed $memberId): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+        $openApi = new OpenApi(spec: $this->createMemberSpec(), client: $client);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Invalid value for path parameter: memberId');
+        $openApi->callOperation('updateMember', ['projectId' => 42, 'memberId' => $memberId]);
+    }
+
+    public function testPathParameterIsEncodedAsOneSegment(): void
+    {
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse(), $this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $this->createMemberSpec(), client: $client);
+
+        $openApi->callOperation('updateMember', ['projectId' => 42, 'memberId' => '../admin me']);
+        $openApi->callOperation('updateMember', ['projectId' => 42, 'memberId' => true]);
+
+        $this->assertSame(
+            'https://api.example.com/projects/42/members/..%2Fadmin%20me',
+            (string)$captured[0]->getUri(),
+        );
+        $this->assertSame('https://api.example.com/projects/42/members/true', (string)$captured[1]->getUri());
+    }
+
+    public function testReservedAndConfiguredHeaderParametersAreNotExposed(): void
+    {
+        $spec = $this->createSpec([
+            '/pets' => [
+                'get' => [
+                    'operationId' => 'listPets',
+                    'parameters' => [
+                        ['name' => 'Authorization', 'in' => 'header', 'required' => true, 'schema' => ['type' => 'string']],
+                        ['name' => 'accept', 'in' => 'header', 'schema' => ['type' => 'string']],
+                        ['name' => 'Content-Type', 'in' => 'header', 'schema' => ['type' => 'string']],
+                        ['name' => 'x-tenant', 'in' => 'header', 'schema' => ['type' => 'string']],
+                        ['name' => 'X-Trace', 'in' => 'header', 'schema' => ['type' => 'string']],
+                    ],
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse()], $captured);
+        $openApi = new OpenApi(
+            spec: $spec,
+            client: $client,
+            headers: ['Authorization' => 'Bearer configured', 'X-Tenant' => 'acme'],
+        );
+
+        $tool = $openApi->get('listPets');
+        $this->assertInstanceOf(OpenApiTool::class, $tool);
+        $this->assertSame(['X-Trace'], array_keys($tool->getHeaderParams()));
+        $this->assertSame(['X-Trace'], array_keys($tool->getParameters()['properties']));
+        $this->assertArrayNotHasKey('required', $tool->getParameters());
+
+        $openApi->callOperation('listPets', [
+            'Authorization' => 'Bearer model',
+            'accept' => 'text/html',
+            'x-tenant' => 'other',
+            'X-Trace' => 'abc',
+        ]);
+
+        $this->assertSame(['Bearer configured'], $captured[0]->getHeader('Authorization'));
+        $this->assertSame(['acme'], $captured[0]->getHeader('X-Tenant'));
+        $this->assertSame(['abc'], $captured[0]->getHeader('X-Trace'));
+        $this->assertSame([], $captured[0]->getHeader('Accept'));
+    }
+
+    public function testAuthorizationHeaderParameterIsNotExposedWithoutConfiguredHeaders(): void
+    {
+        $spec = $this->createSpec([
+            '/pets' => [
+                'get' => [
+                    'operationId' => 'listPets',
+                    'parameters' => [
+                        ['name' => 'AUTHORIZATION', 'in' => 'header', 'schema' => ['type' => 'string']],
+                    ],
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+        $openApi->callOperation('listPets', ['AUTHORIZATION' => 'Bearer model']);
+
+        $this->assertSame([], $captured[0]->getHeader('Authorization'));
+    }
+
+    public static function provideInvalidHeaderValues(): iterable
+    {
+        yield 'line feed' => ["abc\nX-Injected: 1"];
+        yield 'carriage return' => ["abc\rX-Injected: 1"];
+        yield 'list' => [['abc']];
+    }
+
+    #[DataProvider('provideInvalidHeaderValues')]
+    public function testInvalidHeaderParameterThrowsBeforeAnyRequest(mixed $value): void
+    {
+        $spec = $this->createSpec([
+            '/pets' => [
+                'get' => [
+                    'operationId' => 'listPets',
+                    'parameters' => [
+                        ['name' => 'X-Trace', 'in' => 'header', 'schema' => ['type' => 'string']],
+                    ],
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+        $openApi = new OpenApi(spec: $spec, client: $client);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Invalid value for header parameter: X-Trace');
+        $openApi->callOperation('listPets', ['X-Trace' => $value]);
+    }
+
+    public function testBooleanAndNullHeaderParameters(): void
+    {
+        $spec = $this->createSpec([
+            '/pets' => [
+                'get' => [
+                    'operationId' => 'listPets',
+                    'parameters' => [
+                        ['name' => 'X-Dry-Run', 'in' => 'header', 'schema' => ['type' => 'boolean']],
+                        ['name' => 'X-Trace', 'in' => 'header', 'schema' => ['type' => 'string']],
+                    ],
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse(), $this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+        $openApi->callOperation('listPets', ['X-Dry-Run' => true, 'X-Trace' => null]);
+        $openApi->callOperation('listPets', ['X-Dry-Run' => false]);
+
+        $this->assertSame(['true'], $captured[0]->getHeader('X-Dry-Run'));
+        $this->assertSame([], $captured[0]->getHeader('X-Trace'));
+        $this->assertSame(['false'], $captured[1]->getHeader('X-Dry-Run'));
+    }
+
+    public function testBodyOnlyCarriesDeclaredProperties(): void
+    {
+        $spec = $this->createMemberSpec([
+            'requestBody' => $this->createJsonBody([
+                'type' => 'object',
+                'properties' => ['displayName' => ['type' => 'string']],
+            ]),
+        ]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+
+        $tool = $openApi->get('updateMember');
+        $this->assertFalse($tool->getParameters()['additionalProperties']);
+
+        $openApi->callOperation(
+            'updateMember',
+            ['projectId' => 42, 'memberId' => '7', 'displayName' => 'Ada', 'role' => 'admin'],
+        );
+
+        $this->assertSame('{"displayName":"Ada"}', (string)$captured[0]->getBody());
+    }
+
+    public function testValidatorRejectsPropertiesOutsideAClosedBody(): void
+    {
+        $spec = $this->createMemberSpec([
+            'requestBody' => $this->createJsonBody([
+                'type' => 'object',
+                'properties' => ['displayName' => ['type' => 'string']],
+                'additionalProperties' => false,
+            ]),
+        ]);
+
+        $openApi = new OpenApi(spec: $spec, client: $this->createStub(ClientInterface::class));
+        $tool = $openApi->get('updateMember');
+        $validator = new JsonSchemaArgumentsValidator();
+        $arguments = ['projectId' => 42, 'memberId' => '7', 'displayName' => 'Ada'];
+
+        $validator->validate($tool, new ToolCall('call_1', 'updateMember', $arguments));
+
+        $this->expectException(InvalidArgumentException::class);
+        $validator->validate($tool, new ToolCall('call_2', 'updateMember', $arguments + ['role' => 'admin']));
+    }
+
+    public static function provideOpenBodySchemas(): iterable
+    {
+        yield 'additional properties allowed' => [
+            ['type' => 'object', 'properties' => ['displayName' => ['type' => 'string']], 'additionalProperties' => true],
+        ];
+        yield 'additional properties described by a schema' => [
+            [
+                'type' => 'object',
+                'properties' => ['displayName' => ['type' => 'string']],
+                'additionalProperties' => ['type' => 'string'],
+            ],
+        ];
+        yield 'no declared property' => [['type' => 'object']];
+        yield 'composed schema' => [
+            ['allOf' => [['type' => 'object', 'properties' => ['displayName' => ['type' => 'string']]]]],
+        ];
+    }
+
+    #[DataProvider('provideOpenBodySchemas')]
+    public function testOpenBodyKeepsRemainingArguments(array $schema): void
+    {
+        $spec = $this->createMemberSpec(['requestBody' => $this->createJsonBody($schema)]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+
+        $this->assertArrayNotHasKey('additionalProperties', $openApi->get('updateMember')->getParameters());
+
+        $openApi->callOperation(
+            'updateMember',
+            ['projectId' => 42, 'memberId' => '7', 'displayName' => 'Ada', 'nickname' => 'ada'],
+        );
+
+        $this->assertSame('{"displayName":"Ada","nickname":"ada"}', (string)$captured[0]->getBody());
+    }
+
+    public static function provideOperationsWithoutJsonBody(): iterable
+    {
+        yield 'no request body' => [[]];
+        yield 'no JSON content' => [
+            ['requestBody' => ['content' => ['application/xml' => ['schema' => ['type' => 'object']]]]],
+        ];
+        yield 'JSON content without schema' => [
+            ['requestBody' => ['content' => ['application/json' => ['example' => ['role' => 'admin']]]]],
+        ];
+    }
+
+    #[DataProvider('provideOperationsWithoutJsonBody')]
+    public function testOperationWithoutJsonBodySendsNoBody(array $operation): void
+    {
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $this->createMemberSpec($operation), client: $client);
+
+        $tool = $openApi->get('updateMember');
+        $this->assertInstanceOf(OpenApiTool::class, $tool);
+        $this->assertNull($tool->getBodySchema());
+        $this->assertFalse($tool->getParameters()['additionalProperties']);
+
+        $openApi->callOperation('updateMember', ['projectId' => 42, 'memberId' => '7', 'role' => 'admin']);
+
+        $this->assertSame('PUT', $captured[0]->getMethod());
+        $this->assertSame('https://api.example.com/projects/42/members/7', (string)$captured[0]->getUri());
+        $this->assertSame('', (string)$captured[0]->getBody());
+        $this->assertSame([], $captured[0]->getHeader('Content-Type'));
+    }
+
+    public function testValidatorRejectsArgumentsOfAnOperationWithoutJsonBody(): void
+    {
+        $openApi = new OpenApi(spec: $this->createMemberSpec(), client: $this->createStub(ClientInterface::class));
+        $tool = $openApi->get('updateMember');
+        $validator = new JsonSchemaArgumentsValidator();
+        $arguments = ['projectId' => 42, 'memberId' => '7'];
+
+        $validator->validate($tool, new ToolCall('call_1', 'updateMember', $arguments));
+
+        $this->expectException(InvalidArgumentException::class);
+        $validator->validate($tool, new ToolCall('call_2', 'updateMember', $arguments + ['role' => 'admin']));
+    }
+
+    public function testBodyPropertyNamedLikeAParameterIsSentInBoth(): void
+    {
+        $spec = $this->createSpec([
+            '/projects/{id}' => [
+                'put' => [
+                    'operationId' => 'replaceProject',
+                    'parameters' => [
+                        ['name' => 'id', 'in' => 'path', 'required' => true, 'schema' => ['type' => 'integer']],
+                        ['name' => 'name', 'in' => 'query', 'schema' => ['type' => 'string']],
+                        ['name' => 'dryRun', 'in' => 'query', 'schema' => ['type' => 'boolean']],
+                    ],
+                    'requestBody' => $this->createJsonBody([
+                        'type' => 'object',
+                        'properties' => ['id' => ['type' => 'integer'], 'name' => ['type' => 'string']],
+                    ]),
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+        $openApi->callOperation('replaceProject', ['id' => 42, 'name' => 'Apollo', 'dryRun' => true]);
+
+        $this->assertSame(
+            'https://api.example.com/projects/42?name=Apollo&dryRun=true',
+            (string)$captured[0]->getUri(),
+        );
+        $this->assertSame('{"id":42,"name":"Apollo"}', (string)$captured[0]->getBody());
+    }
+
+    public function testQueryParametersUseFormStyle(): void
+    {
+        $spec = $this->createSpec([
+            '/pets' => [
+                'get' => [
+                    'operationId' => 'listPets',
+                    'parameters' => [
+                        ['name' => 'archived', 'in' => 'query', 'schema' => ['type' => 'boolean']],
+                        ['name' => 'vaccinated', 'in' => 'query', 'schema' => ['type' => 'boolean']],
+                        ['name' => 'tags', 'in' => 'query', 'schema' => ['type' => 'array', 'items' => ['type' => 'string']]],
+                        ['name' => 'ids', 'in' => 'query', 'schema' => ['type' => 'array', 'items' => ['type' => 'integer']]],
+                        ['name' => 'cursor', 'in' => 'query', 'schema' => ['type' => 'string']],
+                        ['name' => 'q', 'in' => 'query', 'schema' => ['type' => 'string']],
+                        ['name' => 'filter', 'in' => 'query', 'schema' => ['type' => 'object']],
+                    ],
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse(), $this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+
+        $openApi->callOperation('listPets', [
+            'archived' => true,
+            'vaccinated' => false,
+            'tags' => ['a b', 'c&d'],
+            'ids' => [],
+            'cursor' => null,
+            'q' => 'black cat',
+            'filter' => ['status' => 'open'],
+        ]);
+        $openApi->callOperation('listPets', ['cursor' => null, 'ids' => []]);
+
+        $this->assertSame(
+            'https://api.example.com/pets'
+            . '?archived=true&vaccinated=false&tags=a%20b&tags=c%26d&q=black%20cat&filter%5Bstatus%5D=open',
+            (string)$captured[0]->getUri(),
+        );
+        $this->assertSame('https://api.example.com/pets', (string)$captured[1]->getUri());
+    }
+
+    public function testExecuteKeepsNestedEmptyObjectsInBody(): void
+    {
+        $spec = $this->createSpec([
+            '/searches' => [
+                'post' => [
+                    'operationId' => 'createSearch',
+                    'requestBody' => $this->createJsonBody([
+                        'type' => 'object',
+                        'properties' => [
+                            'filter' => ['type' => 'object'],
+                            'tags' => ['type' => 'array', 'items' => ['type' => 'string']],
+                            'options' => ['type' => 'object'],
+                        ],
+                    ]),
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse(body: 'done')], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+
+        $result = $openApi->execute(ToolCall::fromArray([
+            'id' => 'call_1',
+            'type' => 'function',
+            'function' => [
+                'name' => 'createSearch',
+                'arguments' => '{"filter":{},"tags":[],"options":{"sort":{}},"role":"admin"}',
+            ],
+        ]));
+
+        $this->assertSame('{"filter":{},"tags":[],"options":{"sort":{}}}', (string)$captured[0]->getBody());
+        $this->assertSame('done', (string)$result->getContent());
+    }
+
+    // -----------------------------------------------------------------------
+    // Tool names
+    // -----------------------------------------------------------------------
+
+    public function testToolNamesOnlyKeepCharactersAcceptedByProviders(): void
+    {
+        $operation = ['responses' => ['200' => ['description' => 'ok']]];
+        $spec = $this->createSpec([
+            '/orgs/{org}/repos' => ['get' => ['operationId' => 'repos/list-for-org'] + $operation],
+            '/files' => ['get' => ['operationId' => 'drive.files.list'] + $operation],
+            '/cafes' => ['get' => ['operationId' => 'listCafés'] + $operation],
+            '/long' => ['get' => ['operationId' => str_repeat('a', 70)] + $operation],
+        ]);
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse(body: '[]')], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+
+        $this->assertSame(
+            ['repos_list-for-org', 'drive_files_list', 'listCaf_s', str_repeat('a', 64)],
+            array_map(static fn (OpenApiTool $tool): string => $tool->getName(), iterator_to_array($openApi)),
+        );
+        $this->assertFalse($openApi->has('drive.files.list'));
+
+        $result = $openApi->execute(new ToolCall(id: 'call_1', name: 'drive_files_list', arguments: []));
+
+        $this->assertSame('https://api.example.com/files', (string)$captured[0]->getUri());
+        $this->assertSame('[]', (string)$result->getContent());
+    }
+
+    public function testOperationsSharingAToolNameThrow(): void
+    {
+        $operation = ['responses' => ['200' => ['description' => 'ok']]];
+        $spec = $this->createSpec([
+            '/a' => ['get' => ['operationId' => 'files.list'] + $operation],
+            '/b' => ['get' => ['operationId' => 'files/list'] + $operation],
+        ]);
+
+        $openApi = new OpenApi(spec: $spec, client: $this->createStub(ClientInterface::class));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('OpenAPI operations share the tool name "files_list".');
+        $openApi->count();
+    }
+
+    // -----------------------------------------------------------------------
+    // Base URL validation
+    // -----------------------------------------------------------------------
+
+    public static function provideInvalidBaseUrls(): iterable
+    {
+        yield 'relative server URL' => ['/api/v3', null];
+        yield 'no server' => [null, null];
+        yield 'other scheme' => ['ftp://api.example.com', null];
+        yield 'query string' => ['https://api.example.com/v3?token=1', null];
+        yield 'fragment' => ['https://api.example.com/v3#section', null];
+        yield 'relative override' => ['https://api.example.com', 'api.example.com/v3'];
+    }
+
+    #[DataProvider('provideInvalidBaseUrls')]
+    public function testInvalidBaseUrlThrowsAtInitialization(?string $serverUrl, ?string $baseUrl): void
+    {
+        $spec = $this->createSpec([
+            '/pets' => [
+                'get' => ['operationId' => 'listPets', 'responses' => ['200' => ['description' => 'ok']]],
+            ],
+        ], $serverUrl);
+
+        $openApi = new OpenApi(spec: $spec, client: $this->createStub(ClientInterface::class), baseUrl: $baseUrl);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage(
+            'OpenAPI base URL must be an absolute http(s) URL without query or fragment; pass baseUrl.'
+        );
+        $openApi->count();
+    }
+
+    public function testBaseUrlOverridesARelativeServerUrl(): void
+    {
+        $spec = $this->createSpec([
+            '/pets' => [
+                'get' => ['operationId' => 'listPets', 'responses' => ['200' => ['description' => 'ok']]],
+            ],
+        ], '/api/v3');
+
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $spec, client: $client, baseUrl: 'HTTPS://api.example.com/api/v3');
+        $openApi->callOperation('listPets', []);
+
+        $this->assertSame('/api/v3/pets', $captured[0]->getUri()->getPath());
+        $this->assertSame('api.example.com', $captured[0]->getUri()->getHost());
+    }
+
+    public function testConfiguredHeadersAreHiddenFromStackTraces(): void
+    {
+        $headers = (new ReflectionMethod(OpenApi::class, '__construct'))->getParameters()[2];
+
+        $this->assertSame('headers', $headers->getName());
+        $this->assertCount(1, $headers->getAttributes(SensitiveParameter::class));
     }
 }
