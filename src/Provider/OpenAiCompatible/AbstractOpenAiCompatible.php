@@ -297,6 +297,11 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         return $this->logger;
     }
 
+    protected function getParameterPolicy(): ParameterPolicy
+    {
+        return $this->parameterPolicy;
+    }
+
     /** @return iterable<BuilderInterface> */
     protected function getPayloadBuilders(): iterable
     {
