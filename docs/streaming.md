@@ -13,6 +13,7 @@ Print text as it arrives, then access the full response. Use the [shared bootstr
 
 declare(strict_types=1);
 
+use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEventType;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
 use ByCerfrance\LlmApiLib\Provider\OpenAi\StreamingOpenAi;
 use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
@@ -25,7 +26,7 @@ $stream = $chat->stream('Explain crop rotation in three short sentences.');
 
 try {
     foreach ($stream as $event) {
-        if ($event->type === 'text.delta') {
+        if ($event->type === ChatEventType::TEXT_DELTA) {
             echo $event->text;
         }
         if ($event->response !== null) {
@@ -38,7 +39,7 @@ try {
 }
 ```
 
-Text appears in fragments. The final `completed` event carries the assembled ChatResponse. Without tools, its history contains the question and the answer: two messages.
+Text appears in fragments. The final `ChatEventType::COMPLETED` event carries the assembled ChatResponse. Without tools, its history contains the question and the answer: two messages.
 
 Every OpenAI-compatible provider has a streaming class with the same constructor shape, the streaming transport coming after the HTTP client. `StreamingGeneric` takes the endpoint `uri` first, before the API key:
 
@@ -50,7 +51,7 @@ Every OpenAI-compatible provider has a streaming class with the same constructor
 | Google (compatibility endpoint) | `Provider\Google\StreamingGoogle` |
 | Custom endpoint | `Provider\OpenAiCompatible\StreamingGeneric`, when the endpoint streams chat completions as server-sent events |
 
-`GoogleNative` does not stream. With Mistral reasoning, only the answer is emitted as `text.delta`: nothing is displayed while the model reasons.
+`GoogleNative` does not stream. With Mistral reasoning, only the answer is emitted as `ChatEventType::TEXT_DELTA`: nothing is displayed while the model reasons.
 
 The ordinary PSR-18 client remains available for synchronous calls. Streaming uses a separate cURL-multi transport because PSR-18 does not guarantee progressive delivery. Terminal, web server or reverse-proxy output buffering may separately affect what a human sees.
 
@@ -73,13 +74,15 @@ The transport opens its own cURL handle. It does not reuse the configuration of 
 
 ## Understand the events
 
-| Type | Meaning |
-| --- | --- |
-| `text.delta` | Append this text fragment to the display |
-| `tool.delta` | Informational fragment of tool arguments, not an executable call |
-| `tool.started` | A complete tool invocation is about to execute |
-| `tool.completed` | The tool result is available |
-| `completed` | The final response, conversation and usage are available |
+`$event->type` is a `Chat\Streaming\ChatEventType` case. Compare it with the enum; `$event->type->value` gives the string, for logs or a wire format.
+
+| `ChatEventType` | Value | Meaning |
+| --- | --- | --- |
+| `TEXT_DELTA` | `text.delta` | Append this text fragment to the display |
+| `TOOL_DELTA` | `tool.delta` | Informational fragment of tool arguments, not an executable call |
+| `TOOL_STARTED` | `tool.started` | A complete tool invocation is about to execute |
+| `TOOL_COMPLETED` | `tool.completed` | The tool result is available |
+| `COMPLETED` | `completed` | The final response, conversation and usage are available |
 
 Supply a ChatRequest with tools as in the [tools guide](tools.md). Arguments are fully assembled and validated before execution; the next provider turn then continues streaming.
 
@@ -87,9 +90,9 @@ Supply a ChatRequest with tools as in the [tools guide](tools.md). Arguments are
 
 `StreamingChat` accepts the same `promptNormalizer` and `responseNormalizer` options as `Chat`.
 Input normalization runs before each provider turn, including turns after tool execution.
-Output normalization runs only on the final assembled response, not on `text.delta` fragments
-or `tool.completed` payloads. For example, deltas may form ` { "ok": true } ` while
-`$event->response->getText()` in the `completed` event returns `{"ok":true}`.
+Output normalization runs only on the final assembled response, not on `TEXT_DELTA` fragments
+or `TOOL_COMPLETED` payloads. For example, deltas may form ` { "ok": true } ` while
+`$event->response->getText()` in the `COMPLETED` event returns `{"ok":true}`.
 
 This variant reuses `$provider` and `$model` from the main example:
 

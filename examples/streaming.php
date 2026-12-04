@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Examples;
 
 use Berlioz\Http\Client\Adapter\CurlAdapter;
+use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEventType;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Provider\OpenAi\StreamingOpenAi;
@@ -63,7 +64,7 @@ $stream = $chat->stream('Say hello briefly.');
 
 try {
     foreach ($stream as $event) {
-        if ($event->type === 'text.delta') {
+        if ($event->type === ChatEventType::TEXT_DELTA) {
             echo $event->text;
         }
 

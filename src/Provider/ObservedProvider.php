@@ -6,6 +6,7 @@ namespace ByCerfrance\LlmApiLib\Provider;
 
 use ByCerfrance\LlmApiLib\Observation\ExecutionEvent;
 use ByCerfrance\LlmApiLib\Observation\ExecutionObserverInterface;
+use ByCerfrance\LlmApiLib\Observation\ExecutionPhase;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
 use Override;
@@ -27,7 +28,7 @@ readonly class ObservedProvider implements ChatProviderInterface
     public function complete(ProviderChatRequestInterface $request): ChatResultInterface
     {
         $id = bin2hex(random_bytes(16));
-        $this->observer->observe(new ExecutionEvent($id, 'provider.started', $this->getId()));
+        $this->observer->observe(new ExecutionEvent($id, ExecutionPhase::PROVIDER_STARTED, $this->getId()));
 
         try {
             $result = $this->provider->complete($request);
@@ -36,7 +37,7 @@ readonly class ObservedProvider implements ChatProviderInterface
             $record = UsageRecord::fromTokens($id, $usage ?? new TokenUsage(), $this->getId(), $request->getModel()->getName());
             $this->observer->observe(new ExecutionEvent(
                 $id,
-                'provider.failed',
+                ExecutionPhase::PROVIDER_FAILED,
                 $this->getId(),
                 $record,
                 $failure instanceof ProviderException ? $failure->getKind()->value : 'unknown'
@@ -46,7 +47,7 @@ readonly class ObservedProvider implements ChatProviderInterface
         }
         $this->observer->observe(new ExecutionEvent(
             $id,
-            'provider.completed',
+            ExecutionPhase::PROVIDER_COMPLETED,
             $this->getId(),
             UsageRecord::fromTokens($id, $result->getUsage(), $result->getProviderId(), $result->getModelName())
         ));

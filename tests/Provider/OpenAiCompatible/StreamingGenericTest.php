@@ -26,6 +26,7 @@ use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\StreamingGeneric;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
@@ -57,6 +58,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(ProviderChatRequest::class)]
 #[UsesClass(ProviderException::class)]
 #[UsesClass(ProviderStreamEvent::class)]
+#[UsesClass(ProviderStreamEventType::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]

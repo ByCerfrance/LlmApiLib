@@ -6,7 +6,7 @@ namespace ByCerfrance\LlmApiLib\Provider;
 
 readonly class ProviderStreamEvent
 {
-    public function __construct(public string $type, public ?string $text = null, public ?int $toolIndex = null, public ?ChatResultInterface $result = null)
+    public function __construct(public ProviderStreamEventType $type, public ?string $text = null, public ?int $toolIndex = null, public ?ChatResultInterface $result = null)
     {
     }
 }

@@ -11,7 +11,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolResult;
 readonly class ChatEvent
 {
     public function __construct(
-        public string $type,
+        public ChatEventType $type,
         public ?string $text = null,
         public ?int $toolIndex = null,
         public ?ToolCall $toolCall = null,

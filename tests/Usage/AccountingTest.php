@@ -19,6 +19,7 @@ use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Observation\ExecutionEvent;
 use ByCerfrance\LlmApiLib\Observation\ExecutionObserverInterface;
+use ByCerfrance\LlmApiLib\Observation\ExecutionPhase;
 use ByCerfrance\LlmApiLib\Observation\UsageObserver;
 use ByCerfrance\LlmApiLib\Provider\ChatProviderInterface;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
@@ -62,6 +63,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(ChatUsage::class)]
 #[UsesClass(InterruptedChatException::class)]
 #[UsesClass(ExecutionEvent::class)]
+#[UsesClass(ExecutionPhase::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(ChatResult::class)]
 #[UsesClass(ChatRequest::class)]
@@ -242,7 +244,7 @@ class AccountingTest extends TestCase
             (new ObservedProvider($provider, $observer))->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation())));
             $this->fail('Expected failure.');
         } catch (ProviderException) {
-            $this->assertSame('provider.failed', $events[1]->phase);
+            $this->assertSame(ExecutionPhase::PROVIDER_FAILED, $events[1]->phase);
             $this->assertSame('transport', $events[1]->failureKind);
             $this->assertSame($events[0]->executionId, $events[1]->executionId);
             $this->assertNull((new UsageComposite($events[1]->usage))->snapshot()->get('total', 'token')->getValue());

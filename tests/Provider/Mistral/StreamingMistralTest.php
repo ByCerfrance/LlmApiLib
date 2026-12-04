@@ -28,6 +28,7 @@ use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tests\Provider\OpenAiCompatible\StreamingOpenAiCompatibleTestCase;
 use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkResponse;
@@ -62,6 +63,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(ProviderChatRequest::class)]
 #[UsesClass(ProviderException::class)]
 #[UsesClass(ProviderStreamEvent::class)]
+#[UsesClass(ProviderStreamEventType::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
@@ -100,7 +102,7 @@ class StreamingMistralTest extends StreamingOpenAiCompatibleTestCase
 
         $events = $this->events($provider, new ChatRequest(new Conversation(['Add 20 and 22.']), maxTokens: 200, reasoningEffort: ReasoningEffort::HIGH));
 
-        $this->assertSame(['text.delta', 'text.delta', 'tool.delta', 'turn.completed'], array_column($events, 'type'));
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
         $this->assertSame(['Add', 'ing.'], [$events[0]->text, $events[1]->text]);
         $result = end($events)->result;
         $this->assertSame('Adding.', (string) $result->getMessage()->getContent());
@@ -123,7 +125,7 @@ class StreamingMistralTest extends StreamingOpenAiCompatibleTestCase
 
         $events = $this->events($this->createProvider($this->createStub(ClientInterface::class), $transport));
 
-        $this->assertSame(['text.delta', 'turn.completed'], array_column($events, 'type'));
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
         $this->assertSame('391', (string) end($events)->result->getMessage()->getContent());
         $this->assertSame([], end($events)->result->getToolCalls());
     }
