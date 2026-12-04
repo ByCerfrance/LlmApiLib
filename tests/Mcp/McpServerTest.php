@@ -152,7 +152,10 @@ class McpServerTest extends TestCase
         $body1 = json_decode($capturedRequests[0], true);
         $this->assertSame('initialize', $body1['method']);
         $this->assertSame('2025-03-26', $body1['params']['protocolVersion']);
-        $this->assertArrayHasKey('clientInfo', $body1['params']);
+        $this->assertSame('bycerfrance/llm-api-lib', $body1['params']['clientInfo']['name']);
+        $version = $body1['params']['clientInfo']['version'];
+        $this->assertMatchesRegularExpression('/^(\d+\.\d+|dev-)/', $version);
+        $this->assertStringNotContainsString('no-version-set', $version);
         $this->assertArrayHasKey('id', $body1);
 
         // 1 notify() call: initialized

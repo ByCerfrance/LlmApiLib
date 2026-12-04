@@ -77,6 +77,12 @@ class ProviderExceptionTest extends TestCase
         yield 'Google status' => ['{"error":{"code":400,"status":"INVALID_ARGUMENT"}}', 400, FailureKind::INVALID_REQUEST, null, 'INVALID_ARGUMENT'];
         yield 'refusal code on server error' => ['{"error":{"code":"content_filter"}}', 500, FailureKind::UNAVAILABLE, null, 'content_filter'];
         yield 'free text is discarded' => ['{"error":{"code":"secret prompt text"}}', 400, FailureKind::INVALID_REQUEST, null, null];
+        yield 'type when there is no code' => ['{"error":{"code":null,"type":"invalid_request_error"}}', 400, FailureKind::INVALID_REQUEST, null, 'invalid_request_error'];
+        yield 'safe type after an unsafe code' => ['{"error":{"code":"secret prompt text","type":"invalid_request_error"}}', 400, FailureKind::INVALID_REQUEST, null, 'invalid_request_error'];
+        yield 'Mistral root error prefers the named type' => ['{"object":"error","message":"Invalid model","type":"invalid_model","param":null,"code":"1500"}', 400, FailureKind::INVALID_REQUEST, null, 'invalid_model'];
+        yield 'Mistral numeric code alone' => ['{"object":"error","message":"Invalid model","code":"1500"}', 400, FailureKind::INVALID_REQUEST, null, '1500'];
+        yield 'Google compatibility list' => ['[{"error":{"code":400,"message":"Invalid value","status":"INVALID_ARGUMENT"}}]', 400, FailureKind::INVALID_REQUEST, null, 'INVALID_ARGUMENT'];
+        yield 'root fields without the error marker' => ['{"type":"invalid_model","code":"1500"}', 400, FailureKind::INVALID_REQUEST, null, null];
     }
 
     #[DataProvider('errorCodeProvider')]
@@ -87,6 +93,31 @@ class ProviderExceptionTest extends TestCase
         self::assertSame($kind, $exception->getKind());
         self::assertSame($reason, $exception->getFinishReason());
         self::assertSame($code, $exception->getProviderReason());
+    }
+
+    public function testFromResponseKeepsTheRejectedParameter(): void
+    {
+        $exception = ProviderException::fromResponse('provider', new Response(
+            '{"error":{"message":"Invalid type for temperature: secret prompt","type":"invalid_request_error","param":"messages[2].content","code":"invalid_type"}}',
+            400,
+        ));
+
+        self::assertSame('invalid_type', $exception->getProviderReason());
+        self::assertSame('messages[2].content', $exception->getProviderParameter());
+        self::assertSame('Provider "provider" returned HTTP 400 (invalid_type on "messages[2].content").', $exception->getMessage());
+    }
+
+    public function testUnsafeParameterIsDiscarded(): void
+    {
+        $exception = ProviderException::fromResponse('provider', new Response('{"error":{"param":"secret prompt text"}}', 400));
+
+        self::assertNull($exception->getProviderParameter());
+        self::assertSame('Provider "provider" returned HTTP 400.', $exception->getMessage());
+        self::assertSame('Provider "provider" returned HTTP 400 (on "top_p").', ProviderException::fromHttpStatus('provider', 400, providerParameter: 'top_p')->getMessage());
+        self::assertSame('Provider "provider" returned HTTP 402 (billing_no_api_budget_configured).', ProviderException::fromResponse('provider', new Response(
+            '{"object":"error","message":"You need a subscription to access this API.","type":"billing_no_api_budget_configured","code":"2314"}',
+            402,
+        ))->getMessage());
     }
 
     public function testInvalidRetryAfterIsIgnored(): void
