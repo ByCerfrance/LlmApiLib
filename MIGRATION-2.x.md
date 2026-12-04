@@ -128,7 +128,7 @@ Choose either response-level ChatUsage or provider-attempt observation for a col
 
 ## Third-party implementations
 
-- ChatRequestInterface includes tools, error/iteration policy, output modalities, image configuration and immutable setters.
+- ChatRequestInterface includes tools, error/iteration policy, output modalities, image configuration and immutable setters. `ChatRequest` and `Conversation` are final: implement the interfaces or wrap the classes instead of extending them. `Chat` rebuilds every request as a `ChatRequest` before calling the provider, so provider-specific data goes through the provider's `extraBody`, not through a custom request class.
 - ChatResponseInterface includes the final result, all turns, usage, continuation (`toConversation()`, `reply()`) and `getText()`.
 - ChatResultInterface includes parsed tool calls and actual provider/model metadata.
 - ModelInterface exposes nullable capability knowledge, technical limits/constraints and optional getPricing().
