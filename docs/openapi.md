@@ -76,6 +76,6 @@ echo $body . PHP_EOL;
 
 This helps separate REST integration problems from model/tool selection. Direct calls do not run Chat's JSON Schema argument validator.
 
-There is no standalone offline OpenAPI script. Deterministic integration coverage is in [ToolsChatTest](../tests/Chat/ToolsChatTest.php); [examples/tools.php](../examples/tools.php) demonstrates the same Chat tool loop without a REST server.
+There is no standalone offline OpenAPI script. Deterministic integration coverage is in [OpenApiChatTest](../tests/OpenApi/OpenApiChatTest.php); [examples/tools.php](../examples/tools.php) demonstrates the same Chat tool loop without a REST server.
 
 Related: [Tools](tools.md), [MCP](mcp.md), [Providers](providers.md).

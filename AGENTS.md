@@ -94,7 +94,7 @@ One class/interface/enum/trait per file, following PSR-4 autoloading.
 | Enums           | PascalCase                  | `Capability`, `FailureKind`          |
 | Enum cases      | UPPER_SNAKE_CASE            | `JSON_OUTPUT`, `RATE_LIMIT`          |
 | Constants       | UPPER_SNAKE_CASE            | `KNOWN_FIELDS`                       |
-| Methods         | camelCase                   | `getProviders()`, `createUri()`      |
+| Methods         | camelCase                   | `getKind()`, `createUri()`           |
 | Properties      | camelCase                   | `$apiKey`, `$maxTokens`              |
 | Files           | PascalCase (matches class)  | `PayloadBuilder.php`                 |
 | Namespaces      | PascalCase, domain-oriented | `Chat\Conversation`, `Provider\OpenAi`|
@@ -133,8 +133,10 @@ continuous block with no blank lines between groups. This is enforced by EditorC
   extend `RuntimeException` and live with the feature that throws them.
 - Use `sprintf()` for descriptive error messages with contextual data.
 - Null-safe operator for optional dependencies: `$logger?->debug(...)`.
-- Null-coalescing for defaults: `$json['usage']['prompt_tokens'] ?? 0`.
-- Try/catch used strategically for failover (catch `Throwable`) and retry (catch `RuntimeException`).
+- Null-coalescing for defaults: `$data['usage'] ?? []`. A missing measurement stays `null`, never zero.
+- Failover and retry act on transient `ProviderException`s only (`isTransient()`): `FailoverProvider` catches
+  `ProviderException` and rethrows non-transient ones; the retry decorators rethrow any other failure at once
+  (`RetryChat` also retries a `GuardException` when built with `retryOnGuard: true`).
 - `try/finally` for resource cleanup.
 
 ### PHP 8.3+ Features

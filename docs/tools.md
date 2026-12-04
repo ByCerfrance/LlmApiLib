@@ -51,7 +51,7 @@ The expected answer contains **42**. Real model wording and number of turns can 
 3. Chat validates the arguments before running your callback.
 4. Chat appends the invocation and result to history, then requests the final answer.
 
-REQUIRED becomes AUTO after the first tool round so the model can finish. Multiple calls execute sequentially, even if `parallelToolCalls` allows the model to request several at once. `maxToolIterations` limits tool rounds, not individual calls; zero prevents execution.
+REQUIRED becomes AUTO after the first tool round so the model can finish. Multiple calls execute sequentially, even if `parallelToolCalls` allows the model to request several at once. `maxToolIterations` limits tool rounds, not individual calls; zero prevents execution. When the model requests tools beyond that limit, the chat throws a `RuntimeException` instead of returning the last turn.
 
 ## Callback return values
 

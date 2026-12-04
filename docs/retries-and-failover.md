@@ -55,6 +55,8 @@ The primary route exhausts its retry policy before the fallback is tried. Only t
 
 Order matters: `RetryProvider(new FailoverProvider(...))` retries the entire route sequence instead. Nested policies multiply attempt budgets.
 
+A history whose tool calls carry provider-specific fields, for example Google thought signatures or Mistral reasoning, is pinned to the provider that produced it. A `FailoverProvider` with more than one route rejects the next turn of such a conversation with `InvalidArgumentException`, before any request is sent. This includes the turn that follows the tool results inside the same `chat()` call. A native `ProviderAssistantMessage` in the history is rejected in the same way. Use a single provider for these conversations, wrapped in `RetryProvider` if needed.
+
 ## Reject truncated answers
 
 ```php
