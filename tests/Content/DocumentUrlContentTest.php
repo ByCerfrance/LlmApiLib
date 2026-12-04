@@ -6,8 +6,10 @@ use Berlioz\Http\Message\Uri;
 use ByCerfrance\LlmApiLib\Content\DocumentUrlContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 #[CoversClass(DocumentUrlContent::class)]
 #[UsesClass(Capability::class)]
@@ -28,6 +30,19 @@ class DocumentUrlContentTest extends TestCase
             $expected,
             $content->getUrl(),
         );
+    }
+
+    #[TestWith(['data://application/pdf;base64,c2VjcmV0'])]
+    #[TestWith([__DIR__ . '/missing.pdf'])]
+    #[TestWith([__DIR__])]
+    public function testFromFileRejectsAnythingButAReadableLocalFile(string $path): void
+    {
+        try {
+            DocumentUrlContent::fromFile($path);
+            $this->fail('Only readable local files are accepted.');
+        } catch (RuntimeException $failure) {
+            $this->assertSame('Expected a readable local file.', $failure->getMessage());
+        }
     }
 
     public function testGetUrl(): void

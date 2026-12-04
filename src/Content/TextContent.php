@@ -13,8 +13,18 @@ readonly class TextContent implements ContentInterface, Stringable
 {
     public static function fromFile(mixed $file, array $placeholders = [], ?TextFormat $format = null): self
     {
+        if (is_string($file)) {
+            // Local regular files only: a stream wrapper (http://, php://, data://, phar://...) never resolves.
+            $local = realpath($file);
+
+            if ($local === false || !is_file($local) || !is_readable($local)) {
+                throw new RuntimeException('Expected a readable local file.');
+            }
+            $file = $local;
+        }
+
         $content = match ($debugType = get_debug_type($file)) {
-            'string' => file_get_contents($file),
+            'string' => @file_get_contents($file),
             'resource (stream)' => stream_get_contents($file, offset: 0),
             default => throw new RuntimeException(sprintf('Unable to get content from a %s', $debugType)),
         };
@@ -46,13 +56,14 @@ readonly class TextContent implements ContentInterface, Stringable
      */
     public function getContent(): string
     {
-        $placeholdersKeys = array_map(
-            fn ($key) => sprintf('{%s}', $key),
-            array_keys($this->placeholders),
-        );
-        $placeholdersValues = array_values($this->placeholders);
+        $replacements = [];
 
-        return str_replace($placeholdersKeys, $placeholdersValues, (string)$this->content);
+        foreach ($this->placeholders as $key => $value) {
+            $replacements[sprintf('{%s}', $key)] = (string)$value;
+        }
+
+        // Single pass: a substituted value is never expanded again.
+        return strtr((string)$this->content, $replacements);
     }
 
     /** Local format declaration; null lets the normalizer choose its default. */

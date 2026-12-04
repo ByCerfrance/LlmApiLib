@@ -1,0 +1,38 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ByCerfrance\LlmApiLib\Tests\Content;
+
+use ByCerfrance\LlmApiLib\Content\ImageContent;
+use ByCerfrance\LlmApiLib\Image\ImageAsset;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+
+#[CoversClass(ImageContent::class)]
+#[UsesClass(ImageAsset::class)]
+class ImageContentTest extends TestCase
+{
+    public function testLocalFileIsReadWhenSerialized(): void
+    {
+        $content = new ImageContent(ImageAsset::fromLocalFile(__DIR__ . '/image.png', 'image/png'));
+
+        $this->assertSame(
+            ['type' => 'image_url', 'image_url' => ['url' => 'data:image/png;base64,' . base64_encode(file_get_contents(__DIR__ . '/image.png'))]],
+            $content->jsonSerialize(),
+        );
+    }
+
+    public function testInlineDataAndUrlAreSerializedAsIs(): void
+    {
+        $this->assertSame(
+            'data:image/png;base64,' . base64_encode('pixels'),
+            (new ImageContent(ImageAsset::fromBytes('pixels', 'image/png')))->jsonSerialize()['image_url']['url'],
+        );
+        $this->assertSame(
+            'https://example.test/image.png',
+            (new ImageContent(new ImageAsset(null, url: 'https://example.test/image.png')))->jsonSerialize()['image_url']['url'],
+        );
+    }
+}

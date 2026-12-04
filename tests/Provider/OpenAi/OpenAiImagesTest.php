@@ -189,6 +189,15 @@ class OpenAiImagesTest extends TestCase
         $this->assertSame(15, $response->getUsage()->getTotalTokens());
     }
 
+    public function testImageCountIsNotASamplingParameter(): void
+    {
+        $requests = [];
+        $generator = new ImageGenerator(new OpenAiImages('key', $this->client([$this->images()], $requests)), new Model('gpt-image-1.5', tunable: false));
+        $response = $generator->generate(new ImageRequest('A farm', 2));
+        $this->assertCount(2, $response->getImages());
+        $this->assertSame(2, $requests[0]['body']['n']);
+    }
+
     public function testImageRetryFailoverAndUsageBoundaries(): void
     {
         $a = [];

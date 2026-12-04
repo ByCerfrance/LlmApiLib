@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 #[CoversClass(ImageUrlContent::class)]
 #[UsesClass(Capability::class)]
@@ -75,6 +76,26 @@ class ImageUrlContentTest extends TestCase
             $expected,
             $content->getUrl(),
         );
+    }
+
+    #[TestWith(['data://image/png;base64,c2VjcmV0'])]
+    #[TestWith([__DIR__ . '/missing.png'])]
+    #[TestWith([__DIR__])]
+    public function testFromFileRejectsAnythingButAReadableLocalFile(string $path): void
+    {
+        try {
+            ImageUrlContent::fromFile($path);
+            $this->fail('Only readable local files are accepted.');
+        } catch (RuntimeException $failure) {
+            $this->assertSame('Expected a readable local file.', $failure->getMessage());
+        }
+    }
+
+    public function testFromGdImageRejectsUnknownFormat(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Unsupported image format "bmp"');
+        ImageUrlContent::fromGdImage(imagecreatetruecolor(10, 10), format: 'bmp');
     }
 
     public function testGetUrl(): void

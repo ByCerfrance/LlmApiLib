@@ -103,6 +103,39 @@ class AccountingTest extends TestCase
         new UsageComposite(new UsageRecord('same', [new Measurement('total', 'token', 1)]), new UsageRecord('same', [new Measurement('total', 'token', 2)]));
     }
 
+    public function testUnknownAndZeroAreDifferentConsumptionsForOneIdentity(): void
+    {
+        $unknown = new UsageRecord('same', [new Measurement('total', 'token', null)], 'provider', 'model');
+        $zero = new UsageRecord('same', [new Measurement('total', 'token', 0)], 'provider', 'model');
+        $this->assertFalse($unknown->equals($zero));
+        $this->assertFalse($zero->equals(new UsageRecord('same', [new Measurement('total', 'token', 0)], 'provider')));
+        $collector = new UsageCollector();
+        $collector->add($unknown);
+
+        try {
+            $collector->add($zero);
+            $this->fail('An unknown value is not zero.');
+        } catch (InvalidArgumentException $failure) {
+            $this->assertSame('A usage identity cannot describe different consumption.', $failure->getMessage());
+        }
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('A usage identity cannot describe different consumption.');
+        new UsageComposite($unknown, $zero);
+    }
+
+    public function testIdenticalRecordsShareOneIdentity(): void
+    {
+        $record = new UsageRecord('same', [new Measurement('total', 'token', null), new Measurement('input', 'token', 3)], 'provider', 'model');
+        $copy = new UsageRecord('same', [new Measurement('total', 'token', null), new Measurement('input', 'token', 3)], 'provider', 'model');
+        $this->assertTrue($record->equals($copy));
+        $collector = new UsageCollector();
+        $collector->add($record);
+        $collector->add($copy);
+        $this->assertSame(1, $collector->snapshot()->recordCount);
+        $this->assertCount(1, (new UsageComposite($record, $copy))->getRecords());
+        $this->assertSame(3, $collector->getDetails()?->snapshot()->get('input', 'token')->getValue());
+    }
+
     public function testUnknownMetricsRetainKnownSubtotalsAndSeparateUnits(): void
     {
         $usage = new UsageComposite(
