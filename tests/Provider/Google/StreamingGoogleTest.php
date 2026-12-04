@@ -27,6 +27,7 @@ use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tests\Provider\OpenAiCompatible\StreamingOpenAiCompatibleTestCase;
 use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkResponse;
@@ -61,6 +62,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(ProviderChatRequest::class)]
 #[UsesClass(ProviderException::class)]
 #[UsesClass(ProviderStreamEvent::class)]
+#[UsesClass(ProviderStreamEventType::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
@@ -101,7 +103,7 @@ class StreamingGoogleTest extends StreamingOpenAiCompatibleTestCase
 
         $events = $this->events($this->createProvider($this->createStub(ClientInterface::class), $transport));
 
-        $this->assertSame(['tool.delta', 'tool.delta', 'tool.delta', 'turn.completed'], array_column($events, 'type'));
+        $this->assertSame([ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
         $this->assertSame([0, 1, 2], [$events[0]->toolIndex, $events[1]->toolIndex, $events[2]->toolIndex]);
         $calls = end($events)->result->getToolCalls();
         $this->assertSame(['call_1', 'call_2', 'call_3'], array_column($calls, 'id'));

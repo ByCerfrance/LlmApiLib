@@ -10,6 +10,7 @@ use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequestInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
 use ByCerfrance\LlmApiLib\Transport\StreamingResponseInterface;
 use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
@@ -145,7 +146,7 @@ trait StreamingTrait
                         $message['content'] .= $delta['content'];
 
                         if ($delta['content'] !== '') {
-                            yield new ProviderStreamEvent('text.delta', $delta['content']);
+                            yield new ProviderStreamEvent(ProviderStreamEventType::TEXT_DELTA, $delta['content']);
                         }
 
                         if ($control->isClosed()) {
@@ -184,7 +185,7 @@ trait StreamingTrait
                         }
                         $additional = array_diff_key($fragment, array_flip(['index', 'id', 'type', 'function']));
                         $tools[$index] = array_replace_recursive($tools[$index], $additional);
-                        yield new ProviderStreamEvent('tool.delta', $fragment['function']['arguments'] ?? '', $index);
+                        yield new ProviderStreamEvent(ProviderStreamEventType::TOOL_DELTA, $fragment['function']['arguments'] ?? '', $index);
 
                         if ($control->isClosed()) {
                             return;
@@ -214,7 +215,7 @@ trait StreamingTrait
             } catch (RuntimeException $failure) {
                 throw new ProviderException('Invalid completed stream response.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
             }
-            yield new ProviderStreamEvent('turn.completed', result: $result);
+            yield new ProviderStreamEvent(ProviderStreamEventType::TURN_COMPLETED, result: $result);
         } catch (ProviderException $failure) {
             throw $failure;
         } catch (JsonException $failure) {

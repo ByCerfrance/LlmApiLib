@@ -16,7 +16,7 @@ readonly class UsageObserver implements ExecutionObserverInterface
     #[Override]
     public function observe(ExecutionEvent $event): void
     {
-        if (in_array($event->phase, ['provider.completed', 'provider.failed'], true) && $event->usage !== null) {
+        if (in_array($event->phase, [ExecutionPhase::PROVIDER_COMPLETED, ExecutionPhase::PROVIDER_FAILED], true) && $event->usage !== null) {
             $this->collector->add($event->usage);
         }
     }

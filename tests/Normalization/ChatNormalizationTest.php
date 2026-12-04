@@ -18,6 +18,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEvent;
+use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEventType;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatStream;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
@@ -42,6 +43,7 @@ use ByCerfrance\LlmApiLib\Normalization\TextNormalizer;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Tests\Fixture\ScriptedChatProvider;
 use ByCerfrance\LlmApiLib\Tests\Fixture\ScriptedStreamingProvider;
 use ByCerfrance\LlmApiLib\Tool\AbstractTool;
@@ -69,10 +71,12 @@ use RuntimeException;
 #[UsesClass(ChatRequest::class)]
 #[UsesClass(ChatResponse::class)]
 #[UsesClass(ChatEvent::class)]
+#[UsesClass(ChatEventType::class)]
 #[UsesClass(ChatStream::class)]
 #[UsesClass(StreamControl::class)]
 #[UsesClass(StreamingChat::class)]
 #[UsesClass(ProviderStreamEvent::class)]
+#[UsesClass(ProviderStreamEventType::class)]
 #[UsesClass(Conversation::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(AssistantMessage::class)]
@@ -300,7 +304,7 @@ class ChatNormalizationTest extends TestCase
         );
         $request = new ChatRequest(new Conversation([' { "question": 1 } ']), tools: new ToolCollection($tool));
         $events = iterator_to_array($chat->stream($request), false);
-        self::assertSame(['tool.started', 'tool.completed', 'text.delta', 'text.delta', 'completed'], array_column($events, 'type'));
+        self::assertSame([ChatEventType::TOOL_STARTED, ChatEventType::TOOL_COMPLETED, ChatEventType::TEXT_DELTA, ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
         self::assertSame(' { "value": 42 } ', (string) $events[1]->toolResult->getContent());
         self::assertSame(' { "ok": true } ', $events[2]->text . $events[3]->text);
         $response = $events[4]->response;
@@ -350,7 +354,7 @@ class ChatNormalizationTest extends TestCase
         } catch (RuntimeException $exception) {
             self::assertSame($failure, $exception);
         }
-        self::assertSame(['text.delta'], $types);
+        self::assertSame([ChatEventType::TEXT_DELTA], $types);
         self::assertSame(1, $provider->released);
     }
 }

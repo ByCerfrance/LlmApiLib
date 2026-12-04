@@ -6,6 +6,7 @@ namespace ByCerfrance\LlmApiLib\Tool;
 
 use ByCerfrance\LlmApiLib\Observation\ExecutionEvent;
 use ByCerfrance\LlmApiLib\Observation\ExecutionObserverInterface;
+use ByCerfrance\LlmApiLib\Observation\ExecutionPhase;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -25,11 +26,11 @@ readonly class ToolExecutor
         ToolErrorPolicy $policy,
     ): ToolResult {
         if (($completed = $registry->get($call)) !== null) {
-            $this->observer?->observe(new ExecutionEvent($call->id, 'tool.reused', $call->name));
+            $this->observer?->observe(new ExecutionEvent($call->id, ExecutionPhase::TOOL_REUSED, $call->name));
 
             return $completed;
         }
-        $this->observer?->observe(new ExecutionEvent($call->id, 'tool.started', $call->name));
+        $this->observer?->observe(new ExecutionEvent($call->id, ExecutionPhase::TOOL_STARTED, $call->name));
         $errorType = 'unknown_tool';
 
         try {
@@ -39,7 +40,7 @@ readonly class ToolExecutor
             $errorType = 'execution_failed';
             $result = $tools->execute($call);
         } catch (Throwable $exception) {
-            $this->observer?->observe(new ExecutionEvent($call->id, 'tool.failed', $call->name, failureKind: $errorType));
+            $this->observer?->observe(new ExecutionEvent($call->id, ExecutionPhase::TOOL_FAILED, $call->name, failureKind: $errorType));
 
             if ($policy === ToolErrorPolicy::STOP) {
                 throw new RuntimeException(sprintf('Tool "%s" failed (%s).', $call->name, $errorType), previous: $exception);
@@ -60,7 +61,7 @@ readonly class ToolExecutor
             return $result;
         }
         $registry->record($call, $result);
-        $this->observer?->observe(new ExecutionEvent($call->id, 'tool.completed', $call->name));
+        $this->observer?->observe(new ExecutionEvent($call->id, ExecutionPhase::TOOL_COMPLETED, $call->name));
 
         return $result;
     }

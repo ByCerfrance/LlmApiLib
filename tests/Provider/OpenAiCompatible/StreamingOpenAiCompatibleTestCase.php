@@ -12,6 +12,7 @@ use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkResponse;
 use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkTransport;
@@ -48,7 +49,7 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
         $events = $this->events($provider);
 
         $this->assertSame($this->getExpectedId(), $provider->getId());
-        $this->assertSame(['text.delta', 'text.delta', 'tool.delta', 'tool.delta', 'turn.completed'], array_column($events, 'type'));
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
         $result = end($events)->result;
         $this->assertSame('Hello', (string) $result->getMessage()->getContent());
         $this->assertSame('add', $result->getToolCalls()[0]->name);

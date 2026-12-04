@@ -10,7 +10,7 @@ readonly class ExecutionEvent
 {
     public function __construct(
         public string $executionId,
-        public string $phase,
+        public ExecutionPhase $phase,
         public string $subject,
         public ?UsageRecord $usage = null,
         public ?string $failureKind = null,

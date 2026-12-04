@@ -19,6 +19,7 @@ use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
 use ByCerfrance\LlmApiLib\Chat\InterruptedProviderException;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEvent;
+use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEventType;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatStream;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
@@ -32,6 +33,7 @@ use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\RetryProvider;
 use ByCerfrance\LlmApiLib\Provider\RetryStreamingProvider;
 use ByCerfrance\LlmApiLib\Resilience\RetryPolicy;
@@ -79,11 +81,13 @@ use RuntimeException;
 #[UsesClass(Message::class)]
 #[UsesClass(UserMessage::class)]
 #[UsesClass(ChatEvent::class)]
+#[UsesClass(ChatEventType::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(Model::class)]
 #[UsesClass(ChatResult::class)]
 #[UsesClass(ProviderChatRequest::class)]
 #[UsesClass(ProviderStreamEvent::class)]
+#[UsesClass(ProviderStreamEventType::class)]
 #[UsesClass(JsonSchemaArgumentsValidator::class)]
 #[UsesClass(ToolExecutor::class)]
 #[UsesClass(TokenUsage::class)]
@@ -115,7 +119,7 @@ class StreamingChatTest extends TestCase
             ScriptedStreamingProvider::turn(ScriptedChatProvider::answer('Hello', usage: new TokenUsage(10, 5, 15)), 'Hel', 'lo'),
         ]);
         $events = iterator_to_array((new StreamingChat($provider, new Model('model')))->stream('Hi'), false);
-        $this->assertSame(['text.delta', 'text.delta', 'completed'], array_column($events, 'type'));
+        $this->assertSame([ChatEventType::TEXT_DELTA, ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
         $this->assertSame(['Hel', 'lo'], [$events[0]->text, $events[1]->text]);
         $this->assertSame('Hello', (string) $events[2]->response->getResult()->getMessage()->getContent());
         $this->assertSame(15, $events[2]->response->getUsage()->getTotalTokens());
@@ -149,7 +153,7 @@ class StreamingChatTest extends TestCase
             new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)),
         ), false);
         $this->assertSame(1, $executions);
-        $this->assertSame(['tool.started', 'tool.completed', 'text.delta', 'completed'], array_column($events, 'type'));
+        $this->assertSame([ChatEventType::TOOL_STARTED, ChatEventType::TOOL_COMPLETED, ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
         $this->assertSame('call', $events[1]->toolResult->getToolCallId());
         $this->assertCount(4, $events[3]->response->toConversation());
         $this->assertCount(2, $events[3]->response->getTurns());
@@ -170,7 +174,7 @@ class StreamingChatTest extends TestCase
             }
             $this->fail('A failing tool must stop the stream.');
         } catch (InterruptedChatException $exception) {
-            $this->assertSame(['tool.started'], $types);
+            $this->assertSame([ChatEventType::TOOL_STARTED], $types);
             $this->assertSame('Tool "work" failed (execution_failed).', $exception->getMessage());
             $this->assertSame([$turn], $exception->getTurns());
             $this->assertCount(2, $exception->getConversation());
@@ -241,11 +245,11 @@ class StreamingChatTest extends TestCase
         foreach ($stream as $event) {
             $types[] = $event->type;
 
-            if ($event->type === 'tool.started') {
+            if ($event->type === ChatEventType::TOOL_STARTED) {
                 $stream->close();
             }
         }
-        $this->assertSame(['tool.started'], $types);
+        $this->assertSame([ChatEventType::TOOL_STARTED], $types);
     }
 
     public function testStreamCanOnlyBeConsumedOnce(): void
@@ -286,13 +290,13 @@ class StreamingChatTest extends TestCase
         $chat = new StreamingChat(new RetryStreamingProvider($provider, new RetryPolicy(initialDelayMs: 0)), new Model('model'));
         $events = iterator_to_array($chat->stream('Hi'), false);
         $this->assertCount(2, $provider->requests);
-        $this->assertSame(['text.delta', 'completed'], array_column($events, 'type'));
+        $this->assertSame([ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
     }
 
     public function testInterruptedStreamNeverRetriesAfterOutput(): void
     {
         $failure = ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503);
-        $provider = new ScriptedStreamingProvider([[new ProviderStreamEvent('text.delta', 'visible'), $failure]]);
+        $provider = new ScriptedStreamingProvider([[new ProviderStreamEvent(ProviderStreamEventType::TEXT_DELTA, 'visible'), $failure]]);
         $chat = new StreamingChat(new RetryStreamingProvider($provider, new RetryPolicy(initialDelayMs: 0)), new Model('model'));
 
         try {
@@ -301,6 +305,25 @@ class StreamingChatTest extends TestCase
         } catch (ProviderException $exception) {
             $this->assertSame($failure, $exception);
             $this->assertCount(1, $provider->requests);
+        }
+    }
+
+    public function testCompletedTurnWithoutResultIsNotForwarded(): void
+    {
+        $provider = new ScriptedStreamingProvider([[
+            new ProviderStreamEvent(ProviderStreamEventType::TEXT_DELTA, 'visible'),
+            new ProviderStreamEvent(ProviderStreamEventType::TURN_COMPLETED),
+        ]]);
+        $types = [];
+
+        try {
+            foreach ((new StreamingChat($provider, new Model('model')))->stream('Hi') as $event) {
+                $types[] = $event->type;
+            }
+            $this->fail('A turn without a result must fail.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Stream ended without a completed provider turn.', $exception->getMessage());
+            $this->assertSame([ChatEventType::TEXT_DELTA], $types);
         }
     }
 
@@ -353,7 +376,7 @@ class StreamingChatTest extends TestCase
             }
             $this->fail('Guard must reject.');
         } catch (GuardException) {
-            $this->assertSame(['text.delta'], $types);
+            $this->assertSame([ChatEventType::TEXT_DELTA], $types);
             $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
             $this->assertSame(1, $provider->released);
         }

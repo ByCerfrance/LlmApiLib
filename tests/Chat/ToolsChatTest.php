@@ -24,6 +24,7 @@ use ByCerfrance\LlmApiLib\Normalization\NullPromptNormalizer;
 use ByCerfrance\LlmApiLib\Normalization\NullResponseNormalizer;
 use ByCerfrance\LlmApiLib\Observation\ExecutionEvent;
 use ByCerfrance\LlmApiLib\Observation\ExecutionObserverInterface;
+use ByCerfrance\LlmApiLib\Observation\ExecutionPhase;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
 use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
@@ -75,6 +76,7 @@ use RuntimeException;
 #[UsesClass(JsonContent::class)]
 #[UsesClass(ProviderException::class)]
 #[UsesClass(ExecutionEvent::class)]
+#[UsesClass(ExecutionPhase::class)]
 class ToolsChatTest extends TestCase
 {
     public function testRepeatedInvocationIsCachedButNewIdExecutesAgain(): void
@@ -425,7 +427,7 @@ class ToolsChatTest extends TestCase
         $call = new ToolCall('one', 'calculate', []);
         $executor->execute($call, $tools, $registry, ToolErrorPolicy::STOP);
         $executor->execute($call, $tools, $registry, ToolErrorPolicy::STOP);
-        $this->assertSame(['tool.started', 'tool.completed', 'tool.reused'], $phases);
+        $this->assertSame([ExecutionPhase::TOOL_STARTED, ExecutionPhase::TOOL_COMPLETED, ExecutionPhase::TOOL_REUSED], $phases);
     }
 
     public function testFailedToolIsNotObservedAsCompleted(): void
@@ -445,7 +447,7 @@ class ToolsChatTest extends TestCase
         // The error result is still recorded: the failed tool is not run again.
         $this->assertSame($result, $registry->get($call));
         $this->assertSame($result, $executor->execute($call, $tools, $registry, ToolErrorPolicy::RETURN_ERROR));
-        $this->assertSame([['tool.started', null], ['tool.failed', 'execution_failed'], ['tool.reused', null]], $events);
+        $this->assertSame([[ExecutionPhase::TOOL_STARTED, null], [ExecutionPhase::TOOL_FAILED, 'execution_failed'], [ExecutionPhase::TOOL_REUSED, null]], $events);
     }
 
     public function testStoppedToolIsNotObservedAsCompleted(): void
@@ -464,7 +466,7 @@ class ToolsChatTest extends TestCase
         } catch (RuntimeException $exception) {
             $this->assertStringContainsString('unknown_tool', $exception->getMessage());
         }
-        $this->assertSame(['tool.started', 'tool.failed'], $phases);
+        $this->assertSame([ExecutionPhase::TOOL_STARTED, ExecutionPhase::TOOL_FAILED], $phases);
         $this->assertNull($registry->get($call));
     }
 

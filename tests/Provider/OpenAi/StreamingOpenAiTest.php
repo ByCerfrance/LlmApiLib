@@ -17,6 +17,7 @@ use ByCerfrance\LlmApiLib\Chat\Guard\GuardException;
 use ByCerfrance\LlmApiLib\Chat\Guard\StreamingGuardChat;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEvent;
+use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEventType;
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatStream;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
@@ -43,6 +44,7 @@ use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\RetryStreamingProvider;
 use ByCerfrance\LlmApiLib\Resilience\RetryPolicy;
 use ByCerfrance\LlmApiLib\Resilience\RetryRunner;
@@ -90,7 +92,9 @@ use RuntimeException;
 #[UsesClass(StreamingGuardChat::class)]
 #[UsesClass(Chat::class)]
 #[UsesClass(ChatEvent::class)]
+#[UsesClass(ChatEventType::class)]
 #[UsesClass(ProviderStreamEvent::class)]
+#[UsesClass(ProviderStreamEventType::class)]
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
 #[UsesClass(ChatRequest::class)]
@@ -187,7 +191,7 @@ class StreamingOpenAiTest extends TestCase
         });
         $events = iterator_to_array($this->chat($transport)->stream(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool))), false);
         $this->assertSame(1, $executions);
-        $this->assertSame(['tool.delta', 'tool.delta', 'tool.started', 'tool.completed', 'text.delta', 'completed'], array_column($events, 'type'));
+        $this->assertSame([ChatEventType::TOOL_DELTA, ChatEventType::TOOL_DELTA, ChatEventType::TOOL_STARTED, ChatEventType::TOOL_COMPLETED, ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
         $this->assertSame('call', json_decode((string) $transport->requests[1]->getBody(), true)['messages'][2]['tool_call_id']);
         $this->assertCount(4, $events[5]->response->toConversation());
         $this->assertNull($events[5]->response->getUsage()->getTotalTokens());
@@ -256,7 +260,7 @@ class StreamingOpenAiTest extends TestCase
     {
         $response = new ChunkResponse([$this->delta(['content' => 'partial'], 'length'), "data: [DONE]\n\n"]);
         $events = iterator_to_array($this->chat(new ChunkTransport([$response]))->stream('Hi'), false);
-        $this->assertSame(['text.delta', 'completed'], array_column($events, 'type'));
+        $this->assertSame([ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
         $this->assertSame('partial', $events[1]->response->getText());
         $this->assertSame(FinishReason::LENGTH, $events[1]->response->getResult()->getFinishReason());
     }
@@ -324,7 +328,7 @@ class StreamingOpenAiTest extends TestCase
     {
         $response = new ChunkResponse([$this->delta(['content' => 'partial'], 'content_filter'), "data: [DONE]\n\n"]);
         $events = iterator_to_array($this->chat(new ChunkTransport([$response]))->stream('Hi'), false);
-        $this->assertSame(['text.delta', 'completed'], array_column($events, 'type'));
+        $this->assertSame([ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
         $this->assertSame('partial', $events[1]->response->getText());
         $this->assertSame(FinishReason::CONTENT_FILTER, $events[1]->response->getResult()->getFinishReason());
     }
@@ -378,7 +382,7 @@ class StreamingOpenAiTest extends TestCase
         $stream = $this->chat(new ChunkTransport([$response]))->stream(new ChatRequest(new Conversation(['Work']), tools: new ToolCollection($tool)));
 
         foreach ($stream as $event) {
-            if ($event->type === 'tool.started') {
+            if ($event->type === ChatEventType::TOOL_STARTED) {
                 $stream->close();
                 break;
             }
@@ -424,7 +428,7 @@ class StreamingOpenAiTest extends TestCase
         $events = iterator_to_array($this->chat($transport, true)->stream('Hi'));
         $this->assertCount(2, $transport->requests);
         $this->assertTrue($failed->closed);
-        $this->assertSame('completed', $events[1]->type);
+        $this->assertSame(ChatEventType::COMPLETED, $events[1]->type);
     }
 
     public function testStreamingGuardRejectsFinalResponseWithoutReplayingText(): void
@@ -445,7 +449,7 @@ class StreamingOpenAiTest extends TestCase
             }
             $this->fail('Guard must reject.');
         } catch (GuardException) {
-            $this->assertSame(['text.delta'], $types);
+            $this->assertSame([ChatEventType::TEXT_DELTA], $types);
             $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
             $this->assertTrue($response->closed);
         }

@@ -8,6 +8,7 @@ use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
 use ByCerfrance\LlmApiLib\Provider\ChatResultInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequestInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use LogicException;
 use Override;
@@ -32,8 +33,8 @@ class ScriptedStreamingProvider implements StreamingChatProviderInterface
     public static function turn(ChatResultInterface $result, string ...$deltas): array
     {
         return [
-            ...array_map(static fn (string $text): ProviderStreamEvent => new ProviderStreamEvent('text.delta', $text), $deltas),
-            new ProviderStreamEvent('turn.completed', result: $result),
+            ...array_map(static fn (string $text): ProviderStreamEvent => new ProviderStreamEvent(ProviderStreamEventType::TEXT_DELTA, $text), $deltas),
+            new ProviderStreamEvent(ProviderStreamEventType::TURN_COMPLETED, result: $result),
         ];
     }
 

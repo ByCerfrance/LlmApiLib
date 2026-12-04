@@ -17,6 +17,7 @@ use ByCerfrance\LlmApiLib\Normalization\PromptNormalizerInterface;
 use ByCerfrance\LlmApiLib\Normalization\ResponseNormalizerInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
+use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
 use Closure;
@@ -74,7 +75,16 @@ readonly class StreamingChat extends Chat implements StreamingChatInterface
                         if ($event->result !== null) {
                             $result = $event->result;
                         } else {
-                            yield new ChatEvent($event->type, $event->text, $event->toolIndex);
+                            $type = match ($event->type) {
+                                ProviderStreamEventType::TEXT_DELTA => ChatEventType::TEXT_DELTA,
+                                ProviderStreamEventType::TOOL_DELTA => ChatEventType::TOOL_DELTA,
+                                // A completed turn without a result has nothing to forward.
+                                ProviderStreamEventType::TURN_COMPLETED => null,
+                            };
+
+                            if ($type !== null) {
+                                yield new ChatEvent($type, $event->text, $event->toolIndex);
+                            }
                         }
                     }
                 } catch (ProviderException $failure) {
@@ -94,7 +104,7 @@ readonly class StreamingChat extends Chat implements StreamingChatInterface
                 $conversation = $resolved->getConversation()->withNewMessage($result->getMessage());
 
                 if ($result->getToolCalls() === []) {
-                    yield new ChatEvent('completed', response: $this->responseNormalizer->normalize(new ChatResponse($conversation, $result, $turns, $request)));
+                    yield new ChatEvent(ChatEventType::COMPLETED, response: $this->responseNormalizer->normalize(new ChatResponse($conversation, $result, $turns, $request)));
 
                     return;
                 }
@@ -103,14 +113,14 @@ readonly class StreamingChat extends Chat implements StreamingChatInterface
                     $tools = $this->getExecutableTools($resolved, $round);
 
                     foreach ($result->getToolCalls() as $call) {
-                        yield new ChatEvent('tool.started', toolCall: $call);
+                        yield new ChatEvent(ChatEventType::TOOL_STARTED, toolCall: $call);
 
                         if ($control->isClosed()) {
                             return;
                         }
                         $toolResult = $this->toolExecutor->execute($call, $tools, $registry, $resolved->getToolErrorPolicy());
                         $conversation = $conversation->withNewMessage($toolResult);
-                        yield new ChatEvent('tool.completed', toolCall: $call, toolResult: $toolResult);
+                        yield new ChatEvent(ChatEventType::TOOL_COMPLETED, toolCall: $call, toolResult: $toolResult);
 
                         if ($control->isClosed()) {
                             return;
