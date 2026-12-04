@@ -97,7 +97,6 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(ToolSchema::class)]
 #[UsesClass(ArrayContent::class)]
 #[UsesClass(DocumentUrlContent::class)]
-#[UsesClass(ProviderException::class)]
 class MistralTest extends OpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client): AbstractOpenAiCompatible
