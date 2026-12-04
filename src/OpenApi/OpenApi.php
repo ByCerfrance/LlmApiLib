@@ -48,6 +48,8 @@ class OpenApi extends AbstractLazyToolCollection
     /** Header parameters that OpenAPI ignores: they are never offered to the model. */
     private const array RESERVED_HEADERS = ['authorization', 'accept', 'content-type'];
 
+    private const array BODY_METHODS = ['POST', 'PUT', 'PATCH'];
+
     private string $resolvedBaseUrl;
 
     /**
@@ -165,13 +167,13 @@ class OpenApi extends AbstractLazyToolCollection
         $headers = $this->headers + $extraHeaders;
 
         // 5. Build body for POST/PUT/PATCH: the declared body properties, plus the remaining arguments
-        // unless the body schema is closed
+        // unless the body is closed
         $body = null;
 
-        if (in_array($tool->getMethod(), ['POST', 'PUT', 'PATCH'], true)) {
+        if (in_array($tool->getMethod(), self::BODY_METHODS, true)) {
             $bodySchema = $tool->getBodySchema();
             $declared = $bodySchema['properties'] ?? [];
-            $closed = self::isClosedBody($bodySchema);
+            $closed = self::isClosedBody($tool->getMethod(), $bodySchema);
             $parameters = $tool->getPathParams() + $tool->getQueryParams() + $tool->getHeaderParams();
 
             $payload = array_filter(
@@ -305,7 +307,13 @@ class OpenApi extends AbstractLazyToolCollection
                 }
 
                 // Build unified JSON Schema for the LLM
-                $toolParams = $this->buildToolParameters($pathParams, $queryParams, $headerParams, $bodySchema);
+                $toolParams = $this->buildToolParameters(
+                    $pathParams,
+                    $queryParams,
+                    $headerParams,
+                    $bodySchema,
+                    self::isClosedBody(strtoupper($method), $bodySchema),
+                );
 
                 $description = $operation->summary ?? $operation->description ?? '';
 
@@ -373,6 +381,7 @@ class OpenApi extends AbstractLazyToolCollection
      * @param array<string, array> $queryParams
      * @param array<string, array> $headerParams
      * @param array|null $bodySchema
+     * @param bool $closed Whether the arguments that the operation does not declare are refused
      *
      * @return array JSON Schema
      */
@@ -381,6 +390,7 @@ class OpenApi extends AbstractLazyToolCollection
         array $queryParams,
         array $headerParams,
         ?array $bodySchema,
+        bool $closed,
     ): array {
         $properties = [];
         $required = [];
@@ -422,7 +432,7 @@ class OpenApi extends AbstractLazyToolCollection
         }
 
         // Lets the arguments validator reject the properties that the body does not declare.
-        if (self::isClosedBody($bodySchema)) {
+        if ($closed) {
             $result['additionalProperties'] = false;
         }
 
@@ -433,9 +443,14 @@ class OpenApi extends AbstractLazyToolCollection
      * Whether the JSON body only accepts the properties it declares.
      *
      * A schema is left open when it has no properties, or sets additionalProperties to true or to a schema.
+     * Without a JSON body schema, a method that could carry a body accepts nothing: no body is sent.
      */
-    private static function isClosedBody(?array $bodySchema): bool
+    private static function isClosedBody(string $method, ?array $bodySchema): bool
     {
+        if (null === $bodySchema) {
+            return in_array($method, self::BODY_METHODS, true);
+        }
+
         return !empty($bodySchema['properties']) && false === ($bodySchema['additionalProperties'] ?? false);
     }
 

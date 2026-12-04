@@ -919,6 +919,9 @@ class OpenApiTest extends TestCase
             ],
         ];
         yield 'no declared property' => [['type' => 'object']];
+        yield 'composed schema' => [
+            ['allOf' => [['type' => 'object', 'properties' => ['displayName' => ['type' => 'string']]]]],
+        ];
     }
 
     #[DataProvider('provideOpenBodySchemas')]
@@ -938,6 +941,50 @@ class OpenApiTest extends TestCase
         );
 
         $this->assertSame('{"displayName":"Ada","nickname":"ada"}', (string)$captured[0]->getBody());
+    }
+
+    public static function provideOperationsWithoutJsonBody(): iterable
+    {
+        yield 'no request body' => [[]];
+        yield 'no JSON content' => [
+            ['requestBody' => ['content' => ['application/xml' => ['schema' => ['type' => 'object']]]]],
+        ];
+        yield 'JSON content without schema' => [
+            ['requestBody' => ['content' => ['application/json' => ['example' => ['role' => 'admin']]]]],
+        ];
+    }
+
+    #[DataProvider('provideOperationsWithoutJsonBody')]
+    public function testOperationWithoutJsonBodySendsNoBody(array $operation): void
+    {
+        $captured = [];
+        $client = $this->createCapturingClient([$this->createResponse()], $captured);
+        $openApi = new OpenApi(spec: $this->createMemberSpec($operation), client: $client);
+
+        $tool = $openApi->get('updateMember');
+        $this->assertInstanceOf(OpenApiTool::class, $tool);
+        $this->assertNull($tool->getBodySchema());
+        $this->assertFalse($tool->getParameters()['additionalProperties']);
+
+        $openApi->callOperation('updateMember', ['projectId' => 42, 'memberId' => '7', 'role' => 'admin']);
+
+        $this->assertSame('PUT', $captured[0]->getMethod());
+        $this->assertSame('https://api.example.com/projects/42/members/7', (string)$captured[0]->getUri());
+        $this->assertSame('', (string)$captured[0]->getBody());
+        $this->assertSame([], $captured[0]->getHeader('Content-Type'));
+    }
+
+    public function testValidatorRejectsArgumentsOfAnOperationWithoutJsonBody(): void
+    {
+        $openApi = new OpenApi(spec: $this->createMemberSpec(), client: $this->createStub(ClientInterface::class));
+        $tool = $openApi->get('updateMember');
+        $validator = new JsonSchemaArgumentsValidator();
+        $arguments = ['projectId' => 42, 'memberId' => '7'];
+
+        $validator->validate($tool, new ToolCall('call_1', 'updateMember', $arguments));
+
+        $this->expectException(InvalidArgumentException::class);
+        $validator->validate($tool, new ToolCall('call_2', 'updateMember', $arguments + ['role' => 'admin']));
     }
 
     public function testBodyPropertyNamedLikeAParameterIsSentInBoth(): void
