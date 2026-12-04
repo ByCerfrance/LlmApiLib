@@ -28,10 +28,11 @@ use ByCerfrance\LlmApiLib\Provider\ChatResultInterface;
 use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\ImageProviderInterface;
 use ByCerfrance\LlmApiLib\Provider\ImageResult;
+use ByCerfrance\LlmApiLib\Provider\ImageResultInterface;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequestInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
-use ByCerfrance\LlmApiLib\Provider\ProviderImageRequest;
+use ByCerfrance\LlmApiLib\Provider\ProviderImageRequestInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Tool\ToolSchema;
@@ -264,13 +265,19 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                         $visible[] = new TextContent($part->text);
                     }
                 } elseif (isset($part->inlineData)) {
-                    $image = new ImageAsset($part->inlineData->mimeType, $part->inlineData->data);
+                    $image = ImageAsset::fromBase64(
+                        $part->inlineData->data ?? throw new InvalidArgumentException('Missing native image data.'),
+                        $part->inlineData->mimeType ?? throw new InvalidArgumentException('Missing native image MIME type.'),
+                    );
 
                     if (!($part->thought ?? false)) {
                         $visible[] = new ImageContent($image);
                     }
                 } elseif (isset($part->fileData)) {
-                    $visible[] = new ImageContent(new ImageAsset($part->fileData->mimeType, url: $part->fileData->fileUri));
+                    $visible[] = new ImageContent(ImageAsset::fromUrl(
+                        $part->fileData->fileUri ?? throw new InvalidArgumentException('Missing native file URI.'),
+                        $part->fileData->mimeType,
+                    ));
                 } elseif (isset($part->functionCall)) {
                     $call = $part->functionCall;
                     $id = $call->id ?? bin2hex(random_bytes(16));
@@ -325,11 +332,11 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
     }
 
     #[Override]
-    public function generate(ProviderImageRequest $request): ImageResult
+    public function generate(ProviderImageRequestInterface $request): ImageResultInterface
     {
-        $input = $request->request;
+        $input = $request->getRequest();
 
-        if ($request->model->supports(Capability::IMAGE_OUTPUT) === false) {
+        if ($request->getModel()->supports(Capability::IMAGE_OUTPUT) === false) {
             throw new InvalidArgumentException('Model does not support image output.');
         }
 
@@ -353,21 +360,21 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         if ($imageConfig !== []) {
             $config['imageConfig'] = $imageConfig;
         }
-        $this->validateConfig($config, $request->model);
+        $this->validateConfig($config, $request->getModel());
         $parts = [['text' => $input->getPrompt()]];
 
-        if ($input->getImages() !== [] && $request->model->supports(Capability::VISION) === false) {
+        if ($input->getImages() !== [] && $request->getModel()->supports(Capability::VISION) === false) {
             throw new InvalidArgumentException('Model does not support image input.');
         }
 
         foreach ($input->getImages() as $image) {
-            if (!in_array($image->mimeType, ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif'], true)) {
+            if (!in_array($image->getMimeType(), ['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif'], true)) {
                 throw new InvalidArgumentException('Unsupported native image input MIME type.');
             }
-            $parts[] = ['inlineData' => ['mimeType' => $image->mimeType, 'data' => $image->getBase64()]];
+            $parts[] = ['inlineData' => ['mimeType' => $image->getMimeType(), 'data' => $image->getBase64()]];
         }
         $body = ['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => $config];
-        $response = $this->transport->post($this->id, $this->endpoint($request->model->getName()), $body, ['x-goog-api-key' => $this->apiKey]);
+        $response = $this->transport->post($this->id, $this->endpoint($request->getModel()->getName()), $body, ['x-goog-api-key' => $this->apiKey]);
         $data = $this->transport->decode($response, $this->id);
         $requestId = $response->getHeaderLine('x-request-id') ?: null;
         // An interrupted generation (safety, token limit...) may hold a partial image or none: never report it as a success.
@@ -386,7 +393,10 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
 
             foreach ($candidates[0]['content']['parts'] as $part) {
                 if (is_array($part) && isset($part['inlineData']) && !($part['thought'] ?? false)) {
-                    $images[] = new ImageAsset($part['inlineData']['mimeType'] ?? null, $part['inlineData']['data'] ?? null);
+                    $images[] = ImageAsset::fromBase64(
+                        $part['inlineData']['data'] ?? throw new InvalidArgumentException('Missing native image data.'),
+                        $part['inlineData']['mimeType'] ?? throw new InvalidArgumentException('Missing native image MIME type.'),
+                    );
                 }
             }
 
@@ -398,7 +408,7 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 $images,
                 $this->usage($data),
                 $this->id,
-                $data['modelVersion'] ?? $request->model->getName(),
+                $data['modelVersion'] ?? $request->getModel()->getName(),
                 $requestId ?? ($data['responseId'] ?? null)
             );
         } catch (Throwable $failure) {

@@ -344,7 +344,7 @@ $normalizer = new ImageNormalizer(
     format: 'webp',
 );
 $normalized = $normalizer->normalize($original);
-echo $normalized->image->mimeType . PHP_EOL;
+echo $normalized->image->getMimeType() . PHP_EOL;
 echo strlen($normalized->image->getBytes()) . ' output bytes' . PHP_EOL;
 ```
 

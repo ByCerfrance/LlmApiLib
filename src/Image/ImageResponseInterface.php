@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Image;
 
-use ByCerfrance\LlmApiLib\Provider\ImageResult;
+use ByCerfrance\LlmApiLib\Provider\ImageResultInterface;
 use ByCerfrance\LlmApiLib\Usage\TokenUsageInterface;
 
 interface ImageResponseInterface
@@ -15,6 +15,6 @@ interface ImageResponseInterface
     /** @return TokenUsageInterface Reported per-call usage. */
     public function getUsage(): TokenUsageInterface;
 
-    /** @return ImageResult Provider result and execution metadata. */
-    public function getResult(): ImageResult;
+    /** @return ImageResultInterface Provider result and execution metadata. */
+    public function getResult(): ImageResultInterface;
 }

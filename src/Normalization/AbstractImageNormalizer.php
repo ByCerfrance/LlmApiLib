@@ -136,10 +136,11 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
     private function getBytes(ImageAsset|ImageUrlContent $image): ?string
     {
         if ($image instanceof ImageAsset) {
-            if ($image->url === null) {
+            $url = $image->getUrl();
+
+            if ($url === null) {
                 return $image->getBytes();
             }
-            $url = $image->url;
         } else {
             $url = (string) $image->getUrl();
         }

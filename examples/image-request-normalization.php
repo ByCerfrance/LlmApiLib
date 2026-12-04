@@ -15,7 +15,8 @@ use ByCerfrance\LlmApiLib\Normalization\PromptTarget;
 use ByCerfrance\LlmApiLib\Normalization\TextNormalizer;
 use ByCerfrance\LlmApiLib\Provider\ImageProviderInterface;
 use ByCerfrance\LlmApiLib\Provider\ImageResult;
-use ByCerfrance\LlmApiLib\Provider\ProviderImageRequest;
+use ByCerfrance\LlmApiLib\Provider\ImageResultInterface;
+use ByCerfrance\LlmApiLib\Provider\ProviderImageRequestInterface;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use Override;
 
@@ -34,16 +35,16 @@ $provider = new readonly class ($reference) implements ImageProviderInterface {
     }
 
     #[Override]
-    public function generate(ProviderImageRequest $request): ImageResult
+    public function generate(ProviderImageRequestInterface $request): ImageResultInterface
     {
-        echo 'Sent prompt: ' . $request->request->getPrompt() . PHP_EOL;
+        echo 'Sent prompt: ' . $request->getRequest()->getPrompt() . PHP_EOL;
 
-        foreach ($request->request->getImages() as $image) {
+        foreach ($request->getRequest()->getImages() as $image) {
             $size = getimagesizefromstring($image->getBytes());
             echo sprintf("Sent reference: %d x %d\n", $size[0], $size[1]);
         }
 
-        return new ImageResult([$this->fixture], new TokenUsage(), $this->getId(), $request->model->getName());
+        return new ImageResult([$this->fixture], new TokenUsage(), $this->getId(), $request->getModel()->getName());
     }
 };
 $generator = new ImageGenerator($provider, new Model('offline-model'), promptNormalizer: new PromptNormalizer(

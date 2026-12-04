@@ -99,7 +99,7 @@ class ImageNormalizerTest extends TestCase
             $normalizer = new $class(maxWidth: 100, maxHeight: 100, quality: 70, format: $format);
             $output = $normalizer->normalize($input);
             self::assertInstanceOf(ImageContent::class, $output);
-            self::assertSame('image/' . $format, $output->image->mimeType);
+            self::assertSame('image/' . $format, $output->image->getMimeType());
             $size = getimagesizefromstring($output->image->getBytes());
             self::assertSame([40, 20, 'image/' . $format], [$size[0], $size[1], $size['mime']]);
             self::assertSame($output, $normalizer->normalize($output));
@@ -114,7 +114,7 @@ class ImageNormalizerTest extends TestCase
         $this->requireBackend($class);
         $normalizer = new $class(maxWidth: 10);
 
-        foreach ([new ImageUrlContent('https://example.invalid/image.png'), new ImageContent(new ImageAsset(null, url: 'https://example.invalid/image.png'))] as $remote) {
+        foreach ([new ImageUrlContent('https://example.invalid/image.png'), new ImageContent(ImageAsset::fromUrl('https://example.invalid/image.png'))] as $remote) {
             self::assertSame($remote, $normalizer->normalize($remote));
         }
         $path = tempnam(sys_get_temp_dir(), 'llm-normalization-');
@@ -124,7 +124,7 @@ class ImageNormalizerTest extends TestCase
             $input = new ImageContent(ImageAsset::fromLocalFile($path, 'image/png'));
             $output = $normalizer->normalize($input);
             self::assertSame([10, 5], array_slice(getimagesizefromstring($output->image->getBytes()), 0, 2));
-            self::assertNull($output->image->localPath);
+            self::assertNull($output->image->getLocalPath());
             self::assertSame(self::png(), file_get_contents($path));
         } finally {
             unlink($path);
@@ -184,7 +184,7 @@ class ImageNormalizerTest extends TestCase
         self::assertSame($output, $normalizer->normalize($output));
         self::assertSame($output, $normalizer->normalize(new ImageContent($input))->image);
         self::assertSame(self::png(), $input->getBytes());
-        $remote = new ImageAsset(null, url: 'https://example.invalid/image.png');
+        $remote = ImageAsset::fromUrl('https://example.invalid/image.png');
         self::assertSame($remote, $normalizer->normalize($remote));
         $small = ImageAsset::fromBytes(self::png(), 'image/png');
         self::assertSame($small, (new $class(maxWidth: 100))->normalize($small));

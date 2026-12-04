@@ -248,7 +248,7 @@ class GoogleNativeTest extends TestCase
                     ? $provider->complete(new ProviderChatRequest($model, new ChatRequest(new Conversation(['Draw']))))
                     : $provider->generate(new ProviderImageRequest($model, new ImageRequest('Draw')));
                 $this->assertFalse($failureExpected, 'An interrupted generation must fail.');
-                $usage = $result instanceof ImageResult ? $result->usage : $result->getUsage();
+                $usage = $result->getUsage();
             } catch (ProviderException $failure) {
                 $this->assertTrue($failureExpected, $failure->getMessage());
                 $this->assertSame(FailureKind::CONTENT_REFUSED, $failure->getKind());
@@ -437,7 +437,7 @@ class GoogleNativeTest extends TestCase
         $response = $generator->generate(new ImageRequest('Draw a farm', options: ['imageSize' => '1K'], aspectRatio: '16:9'));
         $this->assertCount(1, $response->getImages());
         $this->assertSame('generated', $response->getImages()[0]->getBytes());
-        $this->assertSame('image/png', $response->getImages()[0]->mimeType);
+        $this->assertSame('image/png', $response->getImages()[0]->getMimeType());
         $this->assertSame(30, $response->getUsage()->getTotalTokens());
         $this->assertSame('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent', $requests[0]['uri']);
         $this->assertSame([['role' => 'user', 'parts' => [['text' => 'Draw a farm']]]], $requests[0]['body']['contents']);
@@ -508,12 +508,12 @@ class GoogleNativeTest extends TestCase
         $this->assertSame(['text' => 'Use the supplied images'], $parts[0]);
 
         foreach ($images as $index => $image) {
-            $this->assertSame(['inlineData' => ['mimeType' => $image->mimeType, 'data' => base64_encode($image->getBytes())]], $parts[$index + 1]);
+            $this->assertSame(['inlineData' => ['mimeType' => $image->getMimeType(), 'data' => base64_encode($image->getBytes())]], $parts[$index + 1]);
         }
         $this->assertSame(['IMAGE'], $requests[0]['body']['generationConfig']['responseModalities']);
         $this->assertSame('1:1', $requests[0]['body']['generationConfig']['imageConfig']['aspectRatio']);
         $this->assertSame('edited', $response->getImages()[0]->getBytes());
-        $this->assertSame('image/png', $response->getImages()[0]->mimeType);
+        $this->assertSame('image/png', $response->getImages()[0]->getMimeType());
         $this->assertSame(10, $response->getUsage()->getPromptTokens());
         $this->assertSame(20, $response->getUsage()->getCompletionTokens());
         $this->assertSame(30, $response->getUsage()->getTotalTokens());
@@ -591,6 +591,60 @@ class GoogleNativeTest extends TestCase
             $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
             $this->assertSame('The native response contains no image.', $failure->getPrevious()?->getMessage());
             $this->assertSame(30, $failure->getReportedUsage()?->getTotalTokens());
+        }
+    }
+
+    /** @return iterable<string, array{array<string, mixed>}> */
+    public static function incompleteImageParts(): iterable
+    {
+        yield 'inline image without MIME type' => [['inlineData' => ['data' => base64_encode('pixels')]]];
+        yield 'inline image without data' => [['inlineData' => ['mimeType' => 'image/png']]];
+    }
+
+    /** @param array<string, mixed> $part */
+    #[DataProvider('incompleteImageParts')]
+    public function testIncompleteInlineImageIsAnInvalidResponse(array $part): void
+    {
+        $body = json_encode(['candidates' => [['content' => ['role' => 'model', 'parts' => [$part]], 'finishReason' => 'STOP']]], JSON_THROW_ON_ERROR);
+        $requests = [];
+        $provider = new GoogleNative('key', $this->client([new Response($body), new Response($body)], $requests));
+        $model = new Model('gemini-3.1-flash-image');
+
+        foreach ([
+            static fn (): object => $provider->complete(new ProviderChatRequest($model, new ChatRequest(new Conversation(['Draw'])))),
+            static fn (): object => $provider->generate(new ProviderImageRequest($model, new ImageRequest('Draw'))),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('An incomplete inline image must fail.');
+            } catch (ProviderException $failure) {
+                $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+                $this->assertInstanceOf(InvalidArgumentException::class, $failure->getPrevious());
+            }
+        }
+    }
+
+    public function testChatKeepsAFileImageAsAUrlAndRejectsAMissingUri(): void
+    {
+        $response = static fn (array $fileData): Response => new Response(json_encode(['candidates' => [[
+            'content' => ['role' => 'model', 'parts' => [['fileData' => $fileData]]], 'finishReason' => 'STOP',
+        ]]], JSON_THROW_ON_ERROR));
+        $requests = [];
+        $chat = new Chat(new GoogleNative('key', $this->client([
+            $response(['mimeType' => 'image/png', 'fileUri' => 'https://example.test/image.png']),
+            $response(['mimeType' => 'image/png']),
+        ], $requests)), new Model('model'));
+        $parts = iterator_to_array($chat->chat('Draw')->getResult()->getMessage()->getContent(), false);
+        $this->assertInstanceOf(ImageContent::class, $parts[0]);
+        $this->assertSame('https://example.test/image.png', $parts[0]->image->getUrl());
+        $this->assertSame('image/png', $parts[0]->image->getMimeType());
+
+        try {
+            $chat->chat('Draw');
+            $this->fail('A file part without URI must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertInstanceOf(InvalidArgumentException::class, $failure->getPrevious());
         }
     }
 

@@ -6,6 +6,6 @@ namespace ByCerfrance\LlmApiLib\Provider;
 
 interface ImageProviderInterface extends ProviderInterface
 {
-    /** @param ProviderImageRequest $request @return ImageResult @throws \RuntimeException On provider failure. */
-    public function generate(ProviderImageRequest $request): ImageResult;
+    /** @param ProviderImageRequestInterface $request @return ImageResultInterface @throws \RuntimeException On provider failure. */
+    public function generate(ProviderImageRequestInterface $request): ImageResultInterface;
 }

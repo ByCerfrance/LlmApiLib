@@ -37,7 +37,7 @@ $response = $generator->generate(new ImageRequest(
 $image = $response->getImages()[0];
 $bytes = $image->getBytes() ?? throw new RuntimeException('Expected inline image data.');
 file_put_contents(__DIR__ . '/generated-image', $bytes);
-echo 'Saved ' . strlen($bytes) . ' bytes of ' . $image->mimeType . PHP_EOL;
+echo 'Saved ' . strlen($bytes) . ' bytes of ' . $image->getMimeType() . PHP_EOL;
 ```
 
 Only the provider and the model change. The request, the response and the decorators (retry, failover, usage) are the same.
@@ -65,7 +65,7 @@ $generator->generate(new ImageRequest('A lighthouse at dawn', options: ['complex
 
 **Refusals and interruptions.** A generation that the provider refuses or interrupts throws a ProviderException, even when the response contains an image: that image may be partial. `getKind()` returns `CONTENT_REFUSED` for a refused prompt or image, `getFinishReason()` distinguishes `CONTENT_FILTER`, `RECITATION` (reproduced content) and `LENGTH`, and `getProviderReason()` gives the native code. See [Errors and refusals](errors.md#images-catch-the-failure).
 
-ImageAsset contains base64 data, a local file path, or a URL reference. `getBytes()` decodes inline data or reads a local file; it does not download URLs. `getBase64()` returns inline data or encodes the local file. Use the MIME type to choose a file extension rather than assuming PNG.
+ImageAsset contains base64 data, a local file path, or a URL reference. Create one with `fromBytes()`, `fromBase64()`, `fromLocalFile()` or `fromUrl()`. `getBytes()` decodes inline data or reads a local file; it does not download URLs. `getBase64()` returns inline data or encodes the local file. `getUrl()` and `getLocalPath()` return the URL reference and the local path, or null. Use `getMimeType()` to choose a file extension rather than assuming PNG; it is null only for a URL of unknown type.
 
 ## Local image inputs: references and one-shot editing
 
@@ -75,8 +75,9 @@ reference assets. Defaults preserve the original request. See the
 [image-request normalization example](normalization.md#normalize-standalone-image-requests).
 
 `ImageRequest` accepts an ordered `images` list of existing `ImageAsset` objects.
-Use `ImageAsset::fromLocalFile($path, $mimeType)` for local regular files, or
-`ImageAsset::fromBytes($bytes, $mimeType)` for bytes already in memory. Supply the actual MIME type:
+Use `ImageAsset::fromLocalFile($path, $mimeType)` for local regular files,
+`ImageAsset::fromBytes($bytes, $mimeType)` for bytes already in memory, or
+`ImageAsset::fromBase64($base64, $mimeType)` for data that is already base64-encoded. Supply the actual MIME type:
 the library does not transcode or inspect the image to infer it. Empty data, invalid image MIME syntax
 and URL assets are rejected as request inputs. Local file loading does not accept stream-wrapper URLs.
 
@@ -211,7 +212,7 @@ $edited = $chat->chat($first->reply('Make the barn red.'));
 
 foreach ($edited->getResult()->getMessage()->getContent() as $part) {
     if ($part instanceof ImageContent) {
-        echo 'Image part: ' . ($part->image->mimeType ?? 'unknown MIME type') . PHP_EOL;
+        echo 'Image part: ' . ($part->image->getMimeType() ?? 'unknown MIME type') . PHP_EOL;
     }
 }
 ```

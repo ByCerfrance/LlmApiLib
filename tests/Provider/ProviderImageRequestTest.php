@@ -8,6 +8,7 @@ use ByCerfrance\LlmApiLib\Image\ImageRequest;
 use ByCerfrance\LlmApiLib\Image\ImageRequestInterface;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Provider\ProviderImageRequest;
+use ByCerfrance\LlmApiLib\Provider\ProviderImageRequestInterface;
 use InvalidArgumentException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -20,10 +21,14 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(Model::class)]
 class ProviderImageRequestTest extends TestCase
 {
-    public function testValidRequestIsKept(): void
+    public function testModelAndRequestAreKept(): void
     {
+        $model = new Model('model');
         $request = new ImageRequest('Draw', aspectRatio: '1:1');
-        $this->assertSame($request, (new ProviderImageRequest(new Model('model'), $request))->request);
+        $providerRequest = new ProviderImageRequest($model, $request);
+        $this->assertInstanceOf(ProviderImageRequestInterface::class, $providerRequest);
+        $this->assertSame($model, $providerRequest->getModel());
+        $this->assertSame($request, $providerRequest->getRequest());
     }
 
     /** @return iterable<string, array{string, string}> */

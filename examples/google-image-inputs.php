@@ -27,7 +27,7 @@ $reference = $live
         getenv('REFERENCE_IMAGE') ?: throw new RuntimeException('Set REFERENCE_IMAGE to a local file.'),
         getenv('REFERENCE_MIME') ?: throw new RuntimeException('Set REFERENCE_MIME, for example image/png.'),
     )
-    : new ImageAsset('image/png', $fixture);
+    : ImageAsset::fromBase64($fixture, 'image/png');
 $client = $live ? new CurlAdapter() : new class ($fixture) implements ClientInterface {
     public function __construct(private string $fixture)
     {
@@ -67,7 +67,7 @@ $edited = $generator->generate(new ImageRequest(
 
 foreach (['generated' => $first, 'edited' => $edited] as $label => $response) {
     foreach ($response->getImages() as $image) {
-        echo sprintf('%s: %s, %d bytes', $label, $image->mimeType, strlen($image->getBytes() ?? '')) . PHP_EOL;
+        echo sprintf('%s: %s, %d bytes', $label, $image->getMimeType(), strlen($image->getBytes() ?? '')) . PHP_EOL;
     }
     echo 'Reported total tokens: ' . ($response->getUsage()->getTotalTokens() ?? 'unknown') . PHP_EOL;
 }

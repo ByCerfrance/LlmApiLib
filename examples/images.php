@@ -50,6 +50,6 @@ $generator = match ($providerName) {
 $response = $generator->generate(new ImageRequest('A simple illustration of a red barn', aspectRatio: '1:1'));
 
 foreach ($response->getImages() as $image) {
-    echo $providerName . ' ' . $image->mimeType . ': ' . strlen($image->getBytes() ?? '') . ' bytes' . PHP_EOL;
+    echo $providerName . ' ' . $image->getMimeType() . ': ' . strlen($image->getBytes() ?? '') . ' bytes' . PHP_EOL;
 }
 echo $live ? 'Live generation completed.' . PHP_EOL : 'Offline only: no API calls made.' . PHP_EOL;
