@@ -18,14 +18,15 @@ use ByCerfrance\LlmApiLib\Payload\BuilderInterface;
 use ByCerfrance\LlmApiLib\Payload\ChatPayload;
 use ByCerfrance\LlmApiLib\Payload\ModelChatBuilder;
 use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
-use ByCerfrance\LlmApiLib\Provider\ChatProviderInterface;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
 use ByCerfrance\LlmApiLib\Provider\ChatResultInterface;
 use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequestInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
+use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
+use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use InvalidArgumentException;
 use JsonException;
@@ -33,15 +34,21 @@ use Override;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\UriInterface;
 use Psr\Log\LoggerInterface;
+use ReflectionClass;
 use RuntimeException;
 use SensitiveParameter;
 
-abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterface
+abstract readonly class AbstractOpenAiCompatible implements StreamingChatProviderInterface
 {
+    use StreamingTrait;
+
     private string $id;
     private JsonTransport $transport;
 
-    /** @param array<string, mixed> $extraBody Additional provider-specific root fields. */
+    /**
+     * @param array<string, mixed> $extraBody Additional provider-specific root fields.
+     * @param StreamingTransportInterface|null $streamingTransport Transport of stream(); CurlStreamingTransport by default.
+     */
     public function __construct(
         #[SensitiveParameter]
         private string $apiKey,
@@ -50,11 +57,12 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         private array $extraBody = [],
         private ?LoggerInterface $logger = null,
         private ParameterPolicy $parameterPolicy = ParameterPolicy::STRICT,
+        private ?StreamingTransportInterface $streamingTransport = null,
     ) {
         if ($parameterPolicy === ParameterPolicy::OMIT_UNSUPPORTED && $logger === null) {
             throw new InvalidArgumentException('Omitting unsupported parameters requires a logger to report changes.');
         }
-        $this->id = $id ?? substr(strrchr(static::class, '\\'), 1);
+        $this->id = $id ?? self::defaultId();
         $this->transport = new JsonTransport($client);
         $reserved = ['model', 'messages', 'stream', 'n', 'tools', 'tool_choice', 'functions', 'function_call'];
 
@@ -169,8 +177,27 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
         $this->logger?->debug('Sending chat request.', ['provider' => $this->id, 'model' => $request->getModel()->getName()]);
         $response = $this->transport->send($this->id, $httpRequest);
         $requestId = ProviderException::requestIdFrom($response->getHeaderLine(...));
-        $data = $this->transport->decode($response, $this->id);
 
+        return $this->parseCompletion($this->transport->decode($response, $this->id), $requestId);
+    }
+
+    /**
+     * Parse a completion body that was read from a streaming response, like a synchronous answer.
+     *
+     * @throws ProviderException
+     */
+    private function parseCompletionBody(#[SensitiveParameter] string $body, ?string $requestId): ChatResultInterface
+    {
+        return $this->parseCompletion($this->transport->decodeBody($body, $this->id, $requestId), $requestId);
+    }
+
+    /**
+     * @param array<mixed> $data
+     *
+     * @throws ProviderException
+     */
+    private function parseCompletion(#[SensitiveParameter] array $data, ?string $requestId): ChatResultInterface
+    {
         try {
             return $this->parseResult($data, $requestId);
         } catch (ProviderException $exception) {
@@ -320,6 +347,18 @@ abstract readonly class AbstractOpenAiCompatible implements ChatProviderInterfac
     protected function getPayloadBuilders(): iterable
     {
         return [new ModelChatBuilder($this->parameterPolicy, $this->logger), new ChatContentBuilder()];
+    }
+
+    /** Short name of the provider class; an anonymous class takes the name of its nearest named parent. */
+    private static function defaultId(): string
+    {
+        $class = new ReflectionClass(static::class);
+
+        while ($class->isAnonymous() && $class->getParentClass() !== false) {
+            $class = $class->getParentClass();
+        }
+
+        return $class->getShortName();
     }
 
     /** @param array<string, mixed> $usage */

@@ -12,6 +12,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
+use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Payload\BuildContext;
@@ -19,25 +20,28 @@ use ByCerfrance\LlmApiLib\Payload\ChatPayload;
 use ByCerfrance\LlmApiLib\Payload\ModelChatBuilder;
 use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
+use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\Generic;
-use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\StreamingGeneric;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
+use ByCerfrance\LlmApiLib\Transport\CurlStreamingResponse;
+use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
 use ByCerfrance\LlmApiLib\Transport\SseEvent;
 use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Http\Client\ClientInterface;
 
-#[CoversClass(StreamingGeneric::class)]
+#[CoversClass(Generic::class)]
 #[UsesClass(ChatRequest::class)]
 #[UsesClass(Conversation::class)]
 #[UsesClass(AssistantMessage::class)]
@@ -46,6 +50,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(UserMessage::class)]
 #[UsesClass(FinishReason::class)]
 #[UsesClass(StreamControl::class)]
+#[UsesClass(NullContent::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(Model::class)]
 #[UsesClass(BuildContext::class)]
@@ -60,15 +65,16 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(ProviderStreamEvent::class)]
 #[UsesClass(ProviderStreamEventType::class)]
 #[UsesClass(ToolCall::class)]
+#[UsesClass(CurlStreamingResponse::class)]
+#[UsesClass(CurlStreamingTransport::class)]
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
 #[UsesClass(TokenUsage::class)]
-#[UsesClass(Generic::class)]
 class StreamingGenericTest extends StreamingOpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client, StreamingTransportInterface $transport): StreamingChatProviderInterface
     {
-        return new StreamingGeneric('https://example.test/v1/chat/completions', 'key', $client, $transport);
+        return new Generic('https://example.test/v1/chat/completions', 'key', $client, streamingTransport: $transport);
     }
 
     protected function getEndpoint(): string
@@ -78,6 +84,30 @@ class StreamingGenericTest extends StreamingOpenAiCompatibleTestCase
 
     protected function getExpectedId(): string
     {
-        return 'StreamingGeneric';
+        return 'Generic';
+    }
+
+    #[RequiresPhpExtension('curl')]
+    public function testStreamUsesTheCurlTransportByDefault(): void
+    {
+        // A port that was just released: the connection is refused at once.
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $address = stream_socket_get_name($socket, false);
+        fclose($socket);
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+        $provider = new Generic('http://' . $address . '/v1/chat/completions', 'key', $client);
+
+        try {
+            $this->events($provider);
+            $this->fail('A refused connection must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame('Streaming transport or response failed.', $failure->getMessage());
+            $this->assertSame(FailureKind::TRANSPORT, $failure->getKind());
+            $this->assertSame('Streaming transport failed before response headers.', $failure->getPrevious()?->getMessage());
+        }
+        // Destroy the response within this test so its destructor is not attributed to a later one.
+        unset($failure);
+        gc_collect_cycles();
     }
 }

@@ -152,10 +152,95 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
         }
     }
 
+    /** @return iterable<string, array{string}> */
+    public static function jsonContentTypes(): iterable
+    {
+        yield 'plain' => ['application/json'];
+        yield 'with a charset' => ['Application/JSON; charset=utf-8'];
+    }
+
+    #[DataProvider('jsonContentTypes')]
+    public function testJsonAnswerToAStreamRequestIsDeliveredInOnePiece(string $contentType): void
+    {
+        $body = '{"model":"actual","choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}],'
+            . '"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}';
+        $response = new ChunkResponse([substr($body, 0, 60), substr($body, 60)], headers: ['content-type' => $contentType, 'x-request-id' => 'req-9']);
+        $transport = new ChunkTransport([$response]);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), $transport);
+
+        $events = $this->events($provider);
+
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertSame('Answer', $events[0]->text);
+        $result = $events[1]->result;
+        $this->assertSame('Answer', (string) $result->getMessage()->getContent());
+        $this->assertSame(3, $result->getUsage()->getTotalTokens());
+        $this->assertSame('actual', $result->getModelName());
+        $this->assertSame('req-9', $result->getRequestId());
+        $this->assertSame($this->getExpectedId(), $result->getProviderId());
+        $this->assertTrue(json_decode((string) $transport->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR)['stream']);
+        $this->assertSame(2, $response->readCount);
+        $this->assertTrue($response->closed);
+    }
+
+    public function testJsonAnswerWithoutTextEmitsOnlyTheCompletedTurn(): void
+    {
+        $response = new ChunkResponse([json_encode(['choices' => [[
+            'message' => ['role' => 'assistant', 'content' => null, 'tool_calls' => [
+                ['id' => 'call12345', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{"a":1}']],
+            ]],
+            'finish_reason' => 'tool_calls',
+        ]]], JSON_THROW_ON_ERROR)], headers: ['content-type' => 'application/json']);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+
+        $events = $this->events($provider);
+
+        $this->assertSame([ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertSame(['a' => 1], $events[0]->result->getToolCalls()[0]->arguments);
+        $this->assertTrue($response->closed);
+    }
+
+    public function testJsonAnswerIsNotCompletedAfterTheStreamIsClosed(): void
+    {
+        $response = new ChunkResponse(
+            ['{"choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}]}'],
+            headers: ['content-type' => 'application/json'],
+        );
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+        $control = new StreamControl();
+        $types = [];
+
+        foreach ($provider->stream(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Hi']))), $control) as $event) {
+            $types[] = $event->type;
+            $control->close();
+        }
+
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA], $types);
+        $this->assertTrue($response->closed);
+    }
+
+    public function testSuccessfulResponseThatIsNeitherAnEventStreamNorJsonFails(): void
+    {
+        $response = new ChunkResponse(['<html></html>'], headers: ['content-type' => 'text/html']);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+
+        try {
+            $this->events($provider);
+            $this->fail('An unexpected content type must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame('Expected an SSE response.', $failure->getMessage());
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertSame(0, $response->readCount);
+            $this->assertTrue($response->closed);
+        }
+    }
+
     /** @return iterable<string, array{string, array<string, string>, FailureKind}> */
     public static function failedStreams(): iterable
     {
-        yield 'not an event stream' => ['{}', ['content-type' => 'application/json'], FailureKind::INVALID_RESPONSE];
+        yield 'neither an event stream nor JSON' => ['<html></html>', ['content-type' => 'text/html'], FailureKind::INVALID_RESPONSE];
+        yield 'malformed JSON answer' => ['{"choices":', ['content-type' => 'application/json'], FailureKind::INVALID_RESPONSE];
+        yield 'JSON answer without a choice' => ['{}', ['content-type' => 'application/json'], FailureKind::INVALID_RESPONSE];
         yield 'error event' => ["data: {\"error\":{\"message\":\"x\"}}\n\n", ['content-type' => 'text/event-stream'], FailureKind::INVALID_RESPONSE];
         yield 'malformed event' => ["data: {\n\n", ['content-type' => 'text/event-stream'], FailureKind::INVALID_RESPONSE];
         yield 'invalid completed turn' => [

@@ -6,6 +6,7 @@ namespace ByCerfrance\LlmApiLib\Provider\OpenAiCompatible;
 
 use Berlioz\Http\Message\Uri;
 use ByCerfrance\LlmApiLib\Model\ParameterPolicy;
+use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use Override;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\UriInterface;
@@ -14,7 +15,10 @@ use SensitiveParameter;
 
 readonly class Generic extends AbstractOpenAiCompatible
 {
-    /** @param array<string, mixed> $extraBody */
+    /**
+     * @param array<string, mixed> $extraBody
+     * @param StreamingTransportInterface|null $streamingTransport Transport of stream(); CurlStreamingTransport by default.
+     */
     public function __construct(
         private string|UriInterface $uri,
         #[SensitiveParameter]
@@ -24,8 +28,9 @@ readonly class Generic extends AbstractOpenAiCompatible
         array $extraBody = [],
         ?LoggerInterface $logger = null,
         ParameterPolicy $parameterPolicy = ParameterPolicy::STRICT,
+        ?StreamingTransportInterface $streamingTransport = null,
     ) {
-        parent::__construct($apiKey, $client, $id, $extraBody, $logger, $parameterPolicy);
+        parent::__construct($apiKey, $client, $id, $extraBody, $logger, $parameterPolicy, $streamingTransport);
     }
 
     #[Override]

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Tests\Provider\OpenAi;
 
+use Berlioz\Http\Message\Response;
 use ByCerfrance\LlmApiLib\Chat\Chat;
 use ByCerfrance\LlmApiLib\Chat\ChatRequest;
 use ByCerfrance\LlmApiLib\Chat\ChatResponse;
@@ -38,7 +39,6 @@ use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\OpenAi\OpenAi;
 use ByCerfrance\LlmApiLib\Provider\OpenAi\OpenAiChatBuilder;
-use ByCerfrance\LlmApiLib\Provider\OpenAi\StreamingOpenAi;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
@@ -63,6 +63,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
 use ByCerfrance\LlmApiLib\Transport\SseEvent;
 use ByCerfrance\LlmApiLib\Transport\StreamingResponseInterface;
+use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use ByCerfrance\LlmApiLib\Usage\Measurement;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Cost;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
@@ -79,9 +80,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 
-#[CoversClass(StreamingOpenAi::class)]
+#[CoversClass(OpenAi::class)]
 #[UsesClass(NullPromptNormalizer::class)]
 #[UsesClass(NullResponseNormalizer::class)]
 #[UsesClass(StreamingChat::class)]
@@ -104,7 +107,6 @@ use RuntimeException;
 #[UsesClass(Capability::class)]
 #[UsesClass(ParameterPolicy::class)]
 #[UsesClass(AbstractOpenAiCompatible::class)]
-#[UsesClass(OpenAi::class)]
 #[UsesClass(ProviderChatRequest::class)]
 #[UsesClass(ChatResult::class)]
 #[UsesClass(TokenUsage::class)]
@@ -223,7 +225,7 @@ class StreamingOpenAiTest extends TestCase
             $this->assertSame(FinishReason::CONTENT_FILTER, $failure->getFinishReason());
             $this->assertSame($finish, $failure->getProviderReason());
             $this->assertSame('req-6', $failure->getRequestId());
-            $this->assertSame('StreamingOpenAi', $failure->getProviderId());
+            $this->assertSame('OpenAi', $failure->getProviderId());
             $this->assertEquals(new TokenUsage(10, 5, 15), $failure->getReportedUsage());
             $this->assertStringNotContainsString('private', $failure->getMessage());
             $this->assertNull($failure->getPrevious());
@@ -249,7 +251,7 @@ class StreamingOpenAiTest extends TestCase
             $this->assertSame(FinishReason::LENGTH, $failure->getFinishReason());
             $this->assertSame('length', $failure->getProviderReason());
             $this->assertSame('req-7', $failure->getRequestId());
-            $this->assertSame('StreamingOpenAi', $failure->getProviderId());
+            $this->assertSame('OpenAi', $failure->getProviderId());
             $this->assertEquals(new TokenUsage(10, 5, 15), $failure->getReportedUsage());
             $this->assertNull($failure->getPrevious());
             $this->assertTrue($response->closed);
@@ -455,9 +457,101 @@ class StreamingOpenAiTest extends TestCase
         }
     }
 
+    public function testStreamAnswersInOnePieceWhenProgressiveDeliveryIsUnavailable(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request): Response {
+                $body = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
+                $this->assertFalse($body['stream']);
+                $this->assertArrayNotHasKey('stream_options', $body);
+                $this->assertSame('', $request->getHeaderLine('Accept'));
+
+                return new Response(
+                    '{"model":"actual","choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}',
+                    headers: ['x-request-id' => 'req-9'],
+                );
+            },
+        );
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('info')->with(
+            'Streaming unavailable; the answer was delivered in one piece.',
+            ['provider' => 'OpenAi', 'model' => 'model'],
+        );
+        $provider = $this->withoutProgressiveDelivery($client, $logger);
+
+        $events = iterator_to_array($provider->stream(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Hi']))), new StreamControl()), false);
+
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertSame('Answer', $events[0]->text);
+        $this->assertSame('Answer', (string) $events[1]->result->getMessage()->getContent());
+        $this->assertSame(3, $events[1]->result->getUsage()->getTotalTokens());
+        $this->assertSame('req-9', $events[1]->result->getRequestId());
+        $this->assertSame('OpenAi', $events[1]->result->getProviderId());
+    }
+
+    public function testChatStreamsAnAnswerDeliveredInOnePiece(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturn(
+            new Response('{"choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}]}'),
+        );
+        $chat = new StreamingChat($this->withoutProgressiveDelivery($client), new Model('model'));
+
+        $events = iterator_to_array($chat->stream('Hi'), false);
+
+        $this->assertSame([ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
+        $this->assertSame('Answer', $events[1]->response->getText());
+    }
+
+    public function testGivenTransportStreamsWhenProgressiveDeliveryIsUnavailable(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+        $response = new ChunkResponse([$this->delta(['content' => 'Hel']), $this->delta(['content' => 'lo'], 'stop'), "data: [DONE]\n\n"]);
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->never())->method('info');
+        $chat = new StreamingChat($this->withoutProgressiveDelivery($client, $logger, new ChunkTransport([$response])), new Model('model'));
+
+        $events = iterator_to_array($chat->stream('Hi'), false);
+
+        $this->assertSame([ChatEventType::TEXT_DELTA, ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
+    }
+
+    public function testJsonAnswerToAStreamRequestIsLogged(): void
+    {
+        $response = new ChunkResponse(
+            ['{"choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}]}'],
+            headers: ['content-type' => 'application/json'],
+        );
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())->method('info')->with(
+            'Streaming unavailable; the answer was delivered in one piece.',
+            ['provider' => 'OpenAi', 'model' => 'model'],
+        );
+        $provider = new OpenAi('key', $this->createStub(ClientInterface::class), logger: $logger, streamingTransport: new ChunkTransport([$response]));
+
+        $events = iterator_to_array((new StreamingChat($provider, new Model('model')))->stream('Hi'), false);
+
+        $this->assertSame([ChatEventType::TEXT_DELTA, ChatEventType::COMPLETED], array_column($events, 'type'));
+        $this->assertSame('Answer', $events[0]->text);
+    }
+
+    /** An OpenAi provider on a host without the cURL extension. */
+    private function withoutProgressiveDelivery(ClientInterface $client, ?LoggerInterface $logger = null, ?StreamingTransportInterface $transport = null): OpenAi
+    {
+        return new readonly class ('key', $client, logger: $logger, streamingTransport: $transport) extends OpenAi {
+            #[Override]
+            protected function supportsProgressiveDelivery(): bool
+            {
+                return false;
+            }
+        };
+    }
+
     private function chat(ChunkTransport $transport, bool $retry = false): StreamingChat
     {
-        $provider = new StreamingOpenAi('key', $this->createStub(ClientInterface::class), $transport);
+        $provider = new OpenAi('key', $this->createStub(ClientInterface::class), streamingTransport: $transport);
 
         return new StreamingChat($retry ? new RetryStreamingProvider($provider, new RetryPolicy(initialDelayMs: 0)) : $provider, new Model('model'));
     }

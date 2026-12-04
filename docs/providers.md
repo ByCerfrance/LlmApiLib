@@ -40,16 +40,14 @@ Each provider lives in its own namespace under `Provider\`:
 | Class | Purpose |
 | --- | --- |
 | `OpenAi\OpenAi` | OpenAI Chat Completions |
-| `OpenAi\StreamingOpenAi` | OpenAI chat with an explicit progressive transport |
 | `OpenAi\OpenAiImages` | Standalone image generation |
 | `Mistral\Mistral` | Mistral chat with provider-specific parameter mapping |
 | `Ovh\Ovh` | OVH AI Endpoints chat |
 | `Google\Google` | Google's OpenAI compatibility endpoint |
-| `Mistral\StreamingMistral`, `Ovh\StreamingOvh`, `Google\StreamingGoogle`, `OpenAiCompatible\StreamingGeneric` | The same providers with an explicit progressive transport |
 | `Google\GoogleNative` | Native Gemini v1beta GenerateContent, including standalone and conversational images |
 | `OpenAiCompatible\Generic` | An explicitly configured OpenAI-compatible endpoint |
 
-Compatible providers extend `OpenAiCompatible\AbstractOpenAiCompatible`. They accept a PSR-18 client, API key, optional ID, extra body fields and logger. Native and image providers have their own constructor options.
+Compatible providers extend `OpenAiCompatible\AbstractOpenAiCompatible`. They accept a PSR-18 client, API key, optional ID, extra body fields, logger and streaming transport. Each of them completes and streams a chat: see [Streaming](streaming.md). Native and image providers have their own constructor options.
 
 Provider-independent contracts and decorators (`ChatProviderInterface`, `RetryProvider`, `FailoverProvider`, `ProviderException`…) stay directly under `Provider\`. See [Architecture](architecture.md) for the module rules.
 

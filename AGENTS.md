@@ -225,7 +225,7 @@ src/
   Payload/                         # Generic payload serialization and model constraints
   Transport/                       # Progressive cURL HTTP and SSE decoding
   Provider/                        # Provider contracts, ProviderException, JsonTransport, decorators
-    OpenAiCompatible/              # Shared OpenAI-compatible protocol, StreamingTrait and Generic endpoint
+    OpenAiCompatible/              # Shared OpenAI-compatible protocol (complete and stream) and Generic endpoint
     OpenAi/  Google/  Mistral/  Ovh/   # One namespace per provider, with its builders
   Mcp/                             # MCP client
     Transport/                     # MCP transport (HTTP Streamable)
@@ -244,7 +244,9 @@ src/
 ### Key Design Patterns
 
 - **Decorator**: `RetryProvider`/`FailoverProvider` wrap one provider turn; `RetryChat`, `GuardChat`, `ChatUsage` wrap a chat.
-- **Template Method**: `AbstractOpenAiCompatible` builds and parses requests; subclasses override `createUri()` and `getPayloadBuilders()`.
+- **Template Method**: `AbstractOpenAiCompatible` builds and parses requests, and both completes and streams (the SSE code
+  is in `StreamingTrait`); subclasses override `createUri()`, `getPayloadBuilders()` and, for a provider-specific stream,
+  `normalizeStreamDelta()` and `completeStreamMessage()`.
 - **Builder**: `PayloadBuilder` recursively resolves `JsonSerializable` objects; provider-specific builders override via `supports()`/`build()`.
 - **Immutable Value Objects**: `ChatRequest`, `Conversation`, messages, content classes -- all `readonly` with `with*()` methods.
 - **Factory**: `ContentFactory::create()` dispatches content creation via `match(true)`.

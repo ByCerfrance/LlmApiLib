@@ -67,6 +67,38 @@ readonly class Mistral extends AbstractOpenAiCompatible
         return parent::parseResult($data, $requestId);
     }
 
+    /** Reasoning turns stream the content as chunk lists: the answer text is emitted, the reasoning is collected. */
+    #[Override]
+    protected function normalizeStreamDelta(array $delta, int $toolCount, array &$state): array
+    {
+        if (!is_array($delta['content'] ?? null)) {
+            return $delta;
+        }
+
+        foreach ($delta['content'] as $chunk) {
+            if (is_array($chunk) && ($chunk['type'] ?? null) === 'thinking' && is_array($chunk['thinking'] ?? null)) {
+                $state['reasoning'] = ($state['reasoning'] ?? '') . self::chunksToText($chunk['thinking']);
+            }
+        }
+        $delta['content'] = self::chunksToText($delta['content']);
+
+        return $delta;
+    }
+
+    /** Rebuilds the chunk list of a synchronous answer, so that the reasoning is kept with the tool calls. */
+    #[Override]
+    protected function completeStreamMessage(array $message, array $state): array
+    {
+        if (($state['reasoning'] ?? '') !== '') {
+            $message['content'] = [
+                ['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => $state['reasoning']]]],
+                ['type' => 'text', 'text' => $message['content']],
+            ];
+        }
+
+        return $message;
+    }
+
     /**
      * Keeps the answer text of a chunk list; the reasoning trace is not part of the answer.
      *

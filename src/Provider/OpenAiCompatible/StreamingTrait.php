@@ -5,47 +5,28 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Provider\OpenAiCompatible;
 
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
-use ByCerfrance\LlmApiLib\Model\ParameterPolicy;
+use ByCerfrance\LlmApiLib\Provider\ChatResultInterface;
 use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequestInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
+use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
 use ByCerfrance\LlmApiLib\Transport\StreamingResponseInterface;
-use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use JsonException;
 use Override;
-use Psr\Http\Client\ClientInterface;
-use Psr\Log\LoggerInterface;
 use RuntimeException;
-use SensitiveParameter;
+use Stringable;
 
 /**
- * Progressive chat completions over server-sent events, for OpenAI-compatible providers.
+ * Progressive chat completions over server-sent events: the stream() of AbstractOpenAiCompatible.
  *
- * The using class extends AbstractOpenAiCompatible and implements StreamingChatProviderInterface.
+ * Kept apart for readability. It relies on the members of that class, among which its optional streaming transport.
  */
 trait StreamingTrait
 {
     private const int MAX_ERROR_BODY_BYTES = 65536;
-
-    private readonly StreamingTransportInterface $streamingTransport;
-
-    /** @param array<string, mixed> $extraBody Additional provider-specific root fields. */
-    public function __construct(
-        #[SensitiveParameter]
-        string $apiKey,
-        ClientInterface $client,
-        StreamingTransportInterface $transport,
-        ?string $id = null,
-        array $extraBody = [],
-        ?LoggerInterface $logger = null,
-        ParameterPolicy $parameterPolicy = ParameterPolicy::STRICT,
-    ) {
-        parent::__construct($apiKey, $client, $id, $extraBody, $logger, $parameterPolicy);
-        $this->streamingTransport = $transport;
-    }
 
     #[Override]
     public function stream(ProviderChatRequestInterface $request, StreamControl $control): iterable
@@ -53,13 +34,20 @@ trait StreamingTrait
         if ($control->isClosed()) {
             return;
         }
+
+        if ($this->streamingTransport === null && !$this->supportsProgressiveDelivery()) {
+            yield from $this->deliverWhole($this->complete($request), $request, $control);
+
+            return;
+        }
+        $transport = $this->streamingTransport ?? new CurlStreamingTransport();
         $httpRequest = $this->createHttpRequest($request, true)->withHeader('Accept', 'text/event-stream');
         $response = null;
         $closer = null;
         $requestId = null;
 
         try {
-            $response = $this->streamingTransport->open($httpRequest);
+            $response = $transport->open($httpRequest);
             $closer = $control->onClose($response->close(...));
             $requestId = ProviderException::requestIdFrom($response->getHeaderLine(...));
             $status = $response->getStatusCode();
@@ -73,8 +61,25 @@ trait StreamingTrait
                     $requestId ?? '',
                 );
             }
+            $contentType = strtolower($response->getHeaderLine('Content-Type'));
 
-            if (!str_starts_with(strtolower($response->getHeaderLine('Content-Type')), 'text/event-stream')) {
+            if (str_starts_with($contentType, 'application/json')) {
+                // The endpoint ignored the stream option and answered like a synchronous completion.
+                $body = '';
+
+                foreach ($response->chunks() as $chunk) {
+                    $body .= $chunk;
+                }
+
+                if ($control->isClosed()) {
+                    return;
+                }
+                yield from $this->deliverWhole($this->parseCompletionBody($body, $requestId), $request, $control);
+
+                return;
+            }
+
+            if (!str_starts_with($contentType, 'text/event-stream')) {
                 throw new ProviderException('Expected an SSE response.', kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
             }
             $message = ['role' => 'assistant', 'content' => ''];
@@ -231,6 +236,12 @@ trait StreamingTrait
         }
     }
 
+    /** Whether the default transport can deliver a response progressively; it needs the cURL extension. */
+    protected function supportsProgressiveDelivery(): bool
+    {
+        return extension_loaded('curl');
+    }
+
     /**
      * Adapts a provider-specific delta to the OpenAI shape before it is assembled.
      *
@@ -256,6 +267,30 @@ trait StreamingTrait
     protected function completeStreamMessage(array $message, array $state): array
     {
         return $message;
+    }
+
+    /**
+     * Emits an answer received in one piece: its text, then the completed turn.
+     *
+     * @return iterable<ProviderStreamEvent>
+     */
+    private function deliverWhole(ChatResultInterface $result, ProviderChatRequestInterface $request, StreamControl $control): iterable
+    {
+        $this->getLogger()?->info(
+            'Streaming unavailable; the answer was delivered in one piece.',
+            ['provider' => $this->getId(), 'model' => $request->getModel()->getName()],
+        );
+        $content = $result->getMessage()->getContent();
+        $text = $content instanceof Stringable ? (string) $content : '';
+
+        if ($text !== '') {
+            yield new ProviderStreamEvent(ProviderStreamEventType::TEXT_DELTA, $text);
+
+            if ($control->isClosed()) {
+                return;
+            }
+        }
+        yield new ProviderStreamEvent(ProviderStreamEventType::TURN_COMPLETED, result: $result);
     }
 
     /** Reads the start of an error body: enough for the error object, without following an endless stream. */

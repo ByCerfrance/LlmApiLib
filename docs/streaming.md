@@ -4,7 +4,7 @@
 
 ## Goal
 
-Print text as it arrives, then access the full response. Use the [shared bootstrap](getting-started.md#shared-setup) and enable PHP's `curl` extension.
+Print text as it arrives, then access the full response. Use the [shared bootstrap](getting-started.md#shared-setup) and enable PHP's `curl` extension: progressive delivery needs it.
 
 ## Stream an answer
 
@@ -15,13 +15,11 @@ declare(strict_types=1);
 
 use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEventType;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
-use ByCerfrance\LlmApiLib\Provider\OpenAi\StreamingOpenAi;
-use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
+use ByCerfrance\LlmApiLib\Provider\OpenAi\OpenAi;
 
 require __DIR__ . '/bootstrap.php';
 
-$provider = new StreamingOpenAi($apiKey, $client, new CurlStreamingTransport());
-$chat = new StreamingChat($provider, $model);
+$chat = new StreamingChat(new OpenAi($apiKey, $client), $model);
 $stream = $chat->stream('Explain crop rotation in three short sentences.');
 
 try {
@@ -41,26 +39,21 @@ try {
 
 Text appears in fragments. The final `ChatEventType::COMPLETED` event carries the assembled ChatResponse. Without tools, its history contains the question and the answer: two messages.
 
-Every OpenAI-compatible provider has a streaming class with the same constructor shape, the streaming transport coming after the HTTP client. `StreamingGeneric` takes the endpoint `uri` first, before the API key:
+`OpenAi`, `Mistral`, `Ovh`, `Google` (the compatibility endpoint) and `Generic` stream: the class that completes a chat is also the one given to `StreamingChat`. `GoogleNative` does not stream, and `StreamingChat` refuses it: its constructor requires a `StreamingChatProviderInterface`.
 
-| Provider | Streaming class |
-| --- | --- |
-| OpenAI | `Provider\OpenAi\StreamingOpenAi` |
-| Mistral | `Provider\Mistral\StreamingMistral` |
-| OVH | `Provider\Ovh\StreamingOvh` |
-| Google (compatibility endpoint) | `Provider\Google\StreamingGoogle` |
-| Custom endpoint | `Provider\OpenAiCompatible\StreamingGeneric`, when the endpoint streams chat completions as server-sent events |
+With Mistral reasoning, only the answer is emitted as `ChatEventType::TEXT_DELTA`: nothing is displayed while the model reasons.
 
-`GoogleNative` does not stream. With Mistral reasoning, only the answer is emitted as `ChatEventType::TEXT_DELTA`: nothing is displayed while the model reasons.
-
-The ordinary PSR-18 client remains available for synchronous calls. Streaming uses a separate cURL-multi transport because PSR-18 does not guarantee progressive delivery. Terminal, web server or reverse-proxy output buffering may separately affect what a human sees.
+The PSR-18 client keeps serving synchronous calls. Streaming uses a separate cURL-multi transport because PSR-18 does not guarantee progressive delivery. Terminal, web server or reverse-proxy output buffering may separately affect what a human sees.
 
 ## Configure the streaming transport
 
-`CurlStreamingTransport` takes three timeouts in milliseconds:
+A provider streams with `CurlStreamingTransport` and its default timeouts. To change them, or to use another `StreamingTransportInterface`, pass the optional `streamingTransport:` argument, the last one of the constructor. `CurlStreamingTransport` takes three timeouts in milliseconds:
 
 ```php
+use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
+
 $transport = new CurlStreamingTransport(idleTimeoutMs: 300000, connectTimeoutMs: 10000, totalTimeoutMs: null);
+$provider = new OpenAi($apiKey, $client, streamingTransport: $transport);
 ```
 
 | Argument | Default | Meaning |
@@ -72,6 +65,12 @@ $transport = new CurlStreamingTransport(idleTimeoutMs: 300000, connectTimeoutMs:
 A stream can last as long as data keeps arriving. A model that reasons without emitting anything for longer than `idleTimeoutMs` is cut: raise it for such models. When a timeout is reached, the provider throws a `ProviderException` of kind `TRANSPORT`.
 
 The transport opens its own cURL handle. It does not reuse the configuration of the PSR-18 client: a proxy or TLS options set on that client do not apply to streamed calls.
+
+## When the answer arrives in one piece
+
+`stream()` still answers when progressive delivery is not available. Without the `curl` extension and without a `streamingTransport:` argument, the provider sends an ordinary synchronous request through the PSR-18 client. When the endpoint ignores the stream option and answers with a JSON body, the provider reads that body as a synchronous answer.
+
+In both cases the whole text arrives in a single `TEXT_DELTA` event, followed by `COMPLETED`. A provider built with a logger reports it with an `info` message.
 
 ## Understand the events
 
@@ -95,7 +94,7 @@ Output normalization runs only on the final assembled response, not on `TEXT_DEL
 or `TOOL_COMPLETED` payloads. For example, deltas may form ` { "ok": true } ` while
 `$event->response->getText()` in the `COMPLETED` event returns `{"ok":true}`.
 
-This variant reuses `$provider` and `$model` from the main example:
+This variant reuses `$apiKey`, `$client` and `$model` from the main example:
 
 ```php
 use ByCerfrance\LlmApiLib\Normalization\PromptNormalizer;
@@ -105,7 +104,7 @@ use ByCerfrance\LlmApiLib\Normalization\TextNormalizer;
 
 $textNormalizer = new TextNormalizer(minifyJson: true);
 $chat = new StreamingChat(
-    $provider,
+    new OpenAi($apiKey, $client),
     $model,
     promptNormalizer: new PromptNormalizer(
         targets: [PromptTarget::USER, PromptTarget::TOOL_RESULT],
