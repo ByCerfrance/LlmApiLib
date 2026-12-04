@@ -223,7 +223,7 @@ src/
   Payload/                         # Generic payload serialization and model constraints
   Transport/                       # Progressive cURL HTTP and SSE decoding
   Provider/                        # Provider contracts, ProviderException, JsonTransport, decorators
-    OpenAiCompatible/              # Shared OpenAI-compatible protocol and Generic endpoint
+    OpenAiCompatible/              # Shared OpenAI-compatible protocol, StreamingTrait and Generic endpoint
     OpenAi/  Google/  Mistral/  Ovh/   # One namespace per provider, with its builders
   Mcp/                             # MCP client
     Transport/                     # MCP transport (HTTP Streamable)

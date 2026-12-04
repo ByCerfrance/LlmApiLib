@@ -45,6 +45,7 @@ Each provider lives in its own namespace under `Provider\`:
 | `Mistral\Mistral` | Mistral chat with provider-specific parameter mapping |
 | `Ovh\Ovh` | OVH AI Endpoints chat |
 | `Google\Google` | Google's OpenAI compatibility endpoint |
+| `Mistral\StreamingMistral`, `Ovh\StreamingOvh`, `Google\StreamingGoogle`, `OpenAiCompatible\StreamingGeneric` | The same providers with an explicit progressive transport |
 | `Google\GoogleNative` | Native Gemini v1beta GenerateContent, including standalone and conversational images |
 | `OpenAiCompatible\Generic` | An explicitly configured OpenAI-compatible endpoint |
 
