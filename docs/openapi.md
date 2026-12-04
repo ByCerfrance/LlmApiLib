@@ -57,7 +57,7 @@ The adapter expects a parsed, reference-resolved specification. `baseUrl` overri
 
 ## Understand the mapping
 
-- Tool names come from operation IDs. Operations without an operationId are skipped.
+- Tool names come from operation IDs. Operation IDs are exposed with characters other than letters, digits, `_` and `-` replaced by `_`. Operations without an operationId are skipped.
 - Path arguments fill URL placeholders; query and header arguments go to their corresponding locations.
 - Remaining arguments become a JSON body for POST, PUT and PATCH.
 - The HTTP response body becomes the tool result. HTTP errors raise an exception, handled according to the ChatRequest tool error policy.

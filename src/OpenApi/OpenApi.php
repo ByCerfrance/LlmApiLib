@@ -16,6 +16,7 @@ use cebe\openapi\spec\Schema;
 use Override;
 use Psr\Http\Client\ClientInterface;
 use RuntimeException;
+use SensitiveParameter;
 
 /**
  * OpenAPI client that discovers tools from an OpenAPI specification and executes REST calls.
@@ -44,35 +45,61 @@ use RuntimeException;
  */
 class OpenApi extends AbstractLazyToolCollection
 {
+    /** Header parameters that OpenAPI ignores: they are never offered to the model. */
+    private const array RESERVED_HEADERS = ['authorization', 'accept', 'content-type'];
+
     private string $resolvedBaseUrl;
 
     /**
      * @param OpenApiSpec $spec Parsed and $ref-resolved OpenAPI specification (via cebe/php-openapi)
      * @param ClientInterface $client PSR-18 HTTP client for executing API calls
-     * @param array<string, string> $headers Additional HTTP headers (e.g. Authorization)
-     * @param string|null $baseUrl Override for servers[0].url (useful for relative URLs or custom environments)
+     * @param array<string, string> $headers Additional HTTP headers (e.g. Authorization); they cannot be set by the model
+     * @param string|null $baseUrl Override for servers[0].url (required when it is relative, useful for custom environments)
      */
     public function __construct(
         private readonly OpenApiSpec $spec,
         private readonly ClientInterface $client,
+        #[SensitiveParameter]
         private readonly array $headers = [],
         private readonly ?string $baseUrl = null,
     ) {
     }
 
     /**
-     * Call an API operation by its operationId.
+     * Call an API operation by its tool name.
      *
      * Dispatches arguments to path parameters, query parameters, header parameters
      * and request body based on the OpenAPI operation metadata.
      *
-     * @param string $operationId The operationId to call
+     * @param string $operationId The tool name of the operation (its operationId, as exposed to the model)
      * @param array $arguments Arguments from the LLM tool call
      *
      * @return string Response body as string
-     * @throws RuntimeException On HTTP error or missing required parameters
+     * @throws RuntimeException On HTTP error, missing required parameters or invalid parameter values
      */
     public function callOperation(string $operationId, array $arguments): string
+    {
+        return $this->sendOperation($operationId, $arguments, $arguments);
+    }
+
+    #[Override]
+    public function execute(ToolCall $toolCall): ToolResult
+    {
+        // Decoded as objects, so that nested empty objects are not sent as empty lists.
+        $bodyArguments = (array)json_decode($toolCall->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
+        $result = $this->sendOperation($toolCall->name, $toolCall->arguments, $bodyArguments);
+
+        return new ToolResult(
+            toolCallId: $toolCall->id,
+            content: $result,
+        );
+    }
+
+    /**
+     * @param array $arguments Arguments decoded as associative arrays, read for path, query and header parameters
+     * @param array $bodyArguments The same arguments, whose values are encoded as they are in the JSON body
+     */
+    private function sendOperation(string $operationId, array $arguments, array $bodyArguments): string
     {
         $this->ensureInitialized();
 
@@ -89,8 +116,15 @@ class OpenApi extends AbstractLazyToolCollection
             if (!array_key_exists($name, $arguments)) {
                 throw new RuntimeException(sprintf('Missing required path parameter: %s', $name));
             }
-            $path = str_replace('{' . $name . '}', rawurlencode((string)$arguments[$name]), $path);
-            unset($arguments[$name]);
+
+            $value = self::scalarToString($arguments[$name]);
+
+            // rawurlencode() keeps dots: an empty or dot segment would make the URL target another resource.
+            if (null === $value || in_array($value, ['', '.', '..'], true)) {
+                throw new RuntimeException(sprintf('Invalid value for path parameter: %s', $name));
+            }
+
+            $path = str_replace('{' . $name . '}', rawurlencode($value), $path);
         }
 
         // 2. Query parameters
@@ -99,7 +133,6 @@ class OpenApi extends AbstractLazyToolCollection
         foreach ($tool->getQueryParams() as $name => $param) {
             if (array_key_exists($name, $arguments)) {
                 $query[$name] = $arguments[$name];
-                unset($arguments[$name]);
             }
         }
 
@@ -107,25 +140,51 @@ class OpenApi extends AbstractLazyToolCollection
         $extraHeaders = [];
 
         foreach ($tool->getHeaderParams() as $name => $param) {
-            if (array_key_exists($name, $arguments)) {
-                $extraHeaders[$name] = (string)$arguments[$name];
-                unset($arguments[$name]);
+            if (!isset($arguments[$name])) {
+                continue;
             }
+
+            $value = self::scalarToString($arguments[$name]);
+
+            if (null === $value || false !== strpbrk($value, "\r\n")) {
+                throw new RuntimeException(sprintf('Invalid value for header parameter: %s', $name));
+            }
+
+            $extraHeaders[$name] = $value;
         }
 
         // 4. Build URL
         $url = rtrim($this->resolvedBaseUrl, '/') . $path;
+        $queryString = self::buildQuery($query);
 
-        if (!empty($query)) {
-            $url .= '?' . http_build_query($query);
+        if ('' !== $queryString) {
+            $url .= '?' . $queryString;
         }
 
-        // 5. Build body (remaining arguments go to body for POST/PUT/PATCH)
+        // Configured headers win over the ones provided by the model
+        $headers = $this->headers + $extraHeaders;
+
+        // 5. Build body for POST/PUT/PATCH: the declared body properties, plus the remaining arguments
+        // unless the body schema is closed
         $body = null;
 
-        if (in_array($tool->getMethod(), ['POST', 'PUT', 'PATCH'], true) && !empty($arguments)) {
-            $body = json_encode($arguments, JSON_THROW_ON_ERROR);
-            $extraHeaders['Content-Type'] = 'application/json';
+        if (in_array($tool->getMethod(), ['POST', 'PUT', 'PATCH'], true)) {
+            $bodySchema = $tool->getBodySchema();
+            $declared = $bodySchema['properties'] ?? [];
+            $closed = self::isClosedBody($bodySchema);
+            $parameters = $tool->getPathParams() + $tool->getQueryParams() + $tool->getHeaderParams();
+
+            $payload = array_filter(
+                $bodyArguments,
+                static fn (int|string $name): bool => array_key_exists($name, $declared)
+                    || (!$closed && !array_key_exists($name, $parameters)),
+                ARRAY_FILTER_USE_KEY,
+            );
+
+            if (!empty($payload)) {
+                $body = json_encode((object)$payload, JSON_THROW_ON_ERROR);
+                $headers['Content-Type'] = 'application/json';
+            }
         }
 
         // 6. Send HTTP request
@@ -133,7 +192,7 @@ class OpenApi extends AbstractLazyToolCollection
             method: $tool->getMethod(),
             uri: $url,
             body: $body,
-            headers: array_merge($this->headers, $extraHeaders),
+            headers: $headers,
         );
 
         $response = $this->client->sendRequest($request);
@@ -153,29 +212,37 @@ class OpenApi extends AbstractLazyToolCollection
     }
 
     #[Override]
-    public function execute(ToolCall $toolCall): ToolResult
-    {
-        $result = $this->callOperation($toolCall->name, $toolCall->arguments);
-
-        return new ToolResult(
-            toolCallId: $toolCall->id,
-            content: $result,
-        );
-    }
-
-    #[Override]
     protected function doInitialize(): void
     {
-        $this->resolvedBaseUrl = $this->baseUrl ?? $this->spec->servers[0]->url ?? '';
-        $this->parseOperations();
+        $baseUrl = $this->baseUrl ?? $this->spec->servers[0]->url ?? '';
+        $parts = parse_url($baseUrl);
+
+        if (!is_array($parts)
+            || !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
+            || !isset($parts['host'])
+            || isset($parts['query'])
+            || isset($parts['fragment'])) {
+            throw new RuntimeException(
+                'OpenAPI base URL must be an absolute http(s) URL without query or fragment; pass baseUrl.'
+            );
+        }
+
+        $this->resolvedBaseUrl = $baseUrl;
+        $this->tools = $this->parseOperations();
     }
 
     /**
      * Iterate the OpenAPI spec and create OpenApiTool instances for each operation.
+     *
+     * @return array<string, OpenApiTool>
      */
-    private function parseOperations(): void
+    private function parseOperations(): array
     {
         $methods = ['get', 'post', 'put', 'patch', 'delete'];
+        $tools = [];
+
+        // The model must not set a header that OpenAPI ignores or that is configured for every call.
+        $reservedHeaders = [...self::RESERVED_HEADERS, ...array_keys(array_change_key_case($this->headers))];
 
         foreach ($this->spec->paths as $path => $pathItem) {
             if (!$pathItem instanceof PathItem) {
@@ -207,6 +274,10 @@ class OpenApi extends AbstractLazyToolCollection
                 $headerParams = [];
 
                 foreach ($mergedParams as $param) {
+                    if ('header' === $param->in && in_array(strtolower($param->name), $reservedHeaders, true)) {
+                        continue;
+                    }
+
                     $paramData = [
                         'schema' => $this->schemaToArray($param->schema),
                         'description' => $param->description ?? '',
@@ -238,8 +309,20 @@ class OpenApi extends AbstractLazyToolCollection
 
                 $description = $operation->summary ?? $operation->description ?? '';
 
-                $this->tools[$operationId] = new OpenApiTool(
-                    name: $operationId,
+                // Providers reject a whole request when one tool name is outside ^[a-zA-Z0-9_-]{1,64}$.
+                $name = substr(
+                    preg_replace('/[^a-zA-Z0-9_-]/u', '_', $operationId)
+                        ?? (string)preg_replace('/[^a-zA-Z0-9_-]/', '_', $operationId),
+                    0,
+                    64,
+                );
+
+                if (isset($tools[$name])) {
+                    throw new RuntimeException(sprintf('OpenAPI operations share the tool name "%s".', $name));
+                }
+
+                $tools[$name] = new OpenApiTool(
+                    name: $name,
                     description: $description,
                     parameters: $toolParams,
                     server: $this,
@@ -252,6 +335,8 @@ class OpenApi extends AbstractLazyToolCollection
                 );
             }
         }
+
+        return $tools;
     }
 
     /**
@@ -336,7 +421,62 @@ class OpenApi extends AbstractLazyToolCollection
             $result['required'] = array_values(array_unique($required));
         }
 
+        // Lets the arguments validator reject the properties that the body does not declare.
+        if (self::isClosedBody($bodySchema)) {
+            $result['additionalProperties'] = false;
+        }
+
         return $result;
+    }
+
+    /**
+     * Whether the JSON body only accepts the properties it declares.
+     *
+     * A schema is left open when it has no properties, or sets additionalProperties to true or to a schema.
+     */
+    private static function isClosedBody(?array $bodySchema): bool
+    {
+        return !empty($bodySchema['properties']) && false === ($bodySchema['additionalProperties'] ?? false);
+    }
+
+    /**
+     * Serialize query parameters with the OpenAPI default style (form, exploded), percent-encoded per RFC 3986.
+     *
+     * @param array<array-key, mixed> $query
+     */
+    private static function buildQuery(array $query): string
+    {
+        $pairs = [];
+
+        foreach ($query as $name => $value) {
+            $values = is_array($value) && array_is_list($value) ? $value : [$value];
+            $strings = array_map(self::scalarToString(...), $values);
+
+            if (in_array(null, $strings, true)) {
+                // Not a scalar nor a list of scalars: null is dropped, structures keep the bracket notation.
+                $pairs[] = http_build_query([$name => $value], '', '&', PHP_QUERY_RFC3986);
+
+                continue;
+            }
+
+            foreach ($strings as $string) {
+                $pairs[] = rawurlencode((string)$name) . '=' . rawurlencode($string);
+            }
+        }
+
+        return implode('&', array_filter($pairs, static fn (string $pair): bool => '' !== $pair));
+    }
+
+    /**
+     * String form of a scalar in a URL or a header, or null when the value is not a scalar.
+     */
+    private static function scalarToString(mixed $value): ?string
+    {
+        return match (true) {
+            is_bool($value) => $value ? 'true' : 'false',
+            is_scalar($value) => (string)$value,
+            default => null,
+        };
     }
 
     /**
