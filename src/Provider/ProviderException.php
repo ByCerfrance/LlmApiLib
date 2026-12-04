@@ -9,6 +9,7 @@ use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\TokenUsageInterface;
 use Psr\Http\Message\ResponseInterface;
 use RuntimeException;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -75,6 +76,7 @@ class ProviderException extends RuntimeException
     public static function fromHttpError(
         string $providerId,
         int $status,
+        #[SensitiveParameter]
         string $body,
         string $retryAfter = '',
         string $requestId = '',
