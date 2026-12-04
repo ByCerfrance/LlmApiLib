@@ -10,7 +10,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use Override;
 use Traversable;
 
-readonly class Conversation implements ConversationInterface
+final readonly class Conversation implements ConversationInterface
 {
     /** @var list<MessageInterface> */
     private array $messages;

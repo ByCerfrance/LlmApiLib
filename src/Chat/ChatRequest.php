@@ -12,7 +12,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolErrorPolicy;
 use InvalidArgumentException;
 use Override;
 
-readonly class ChatRequest implements ChatRequestInterface
+final readonly class ChatRequest implements ChatRequestInterface
 {
     public function __construct(
         private ConversationInterface $conversation,
