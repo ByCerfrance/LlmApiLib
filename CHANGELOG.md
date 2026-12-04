@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ChatResponse::reply()` continues a conversation with the original request options, and `getText()` returns the answer text.
 - Executor defaults for maximum output tokens, sampling and reasoning effort, with per-request overrides. Per-call usage preserves unknown metrics and exposes provider response metadata.
 - Structured response formats, reasoning effort, service tier, seed and multimodal input support on `ChatRequest`, including OpenAI inline-PDF file mapping and normalization of individual multimodal contents into message part lists.
-- Shared `AbstractOpenAiCompatible` chat adapter and root-scoped payload builders for Mistral and Google compatibility options.
+- Shared `AbstractOpenAiCompatible` chat adapter and root-scoped payload builders for Mistral and Google compatibility options. Mistral answers returned as a list of reasoning and text chunks are reduced to their text.
 - Technical Model capabilities with unknown support, context/output limits, sampling constraints, and allowed parameter values; strict validation and explicitly observable parameter omission.
 - Chat-owned tool execution with JSON Schema argument validation (`opis/json-schema`), configurable error policy, iteration limits, injectable invocation registries and ChatTool delegation.
 - Typed provider retries, ordered single-turn failover, per-route model binding, explicit tool-free chat retries and response guards. Normalized provider failure categories, safe status/request/retry metadata, and bounded backoff with Retry-After support and injectable waiting. HTTP 408, 429 and 5xx responses are transient, except 501, 505, 506, 508, 510 and 511.

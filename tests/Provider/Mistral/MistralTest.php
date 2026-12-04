@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Tests\Provider\Mistral;
 
+use Berlioz\Http\Message\Response;
 use ByCerfrance\LlmApiLib\Chat\Chat;
 use ByCerfrance\LlmApiLib\Chat\ChatRequest;
 use ByCerfrance\LlmApiLib\Chat\ChatResponse;
@@ -34,6 +35,7 @@ use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Tests\Provider\OpenAiCompatible\OpenAiCompatibleTestCase;
 use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
+use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use InvalidArgumentException;
@@ -73,6 +75,7 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(ServiceTier::class)]
 #[UsesClass(ChatResult::class)]
 #[UsesClass(TokenUsage::class)]
+#[UsesClass(ToolCall::class)]
 class MistralTest extends OpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client): AbstractOpenAiCompatible
@@ -158,5 +161,41 @@ class MistralTest extends OpenAiCompatibleTestCase
         $response = (new Chat(new Mistral('key', $client, logger: $logger), new Model('model')))
             ->chat(new ChatRequest(new Conversation(['Hi']), serviceTier: ServiceTier::FLEX));
         $this->assertNull($response->getResult()->getServiceTier());
+    }
+
+    public function testReasoningChunksAreReducedToTheAnswerText(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(json_encode(['choices' => [[
+            'message' => ['role' => 'assistant', 'tool_calls' => null, 'content' => [
+                ['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'private reasoning']], 'closed' => true],
+                ['type' => 'text', 'text' => '39'],
+                ['type' => 'reference', 'reference_ids' => [1]],
+                ['type' => 'text', 'text' => '1'],
+            ]],
+            'finish_reason' => 'stop',
+        ]]], JSON_THROW_ON_ERROR)));
+
+        $response = (new Chat(new Mistral('key', $client), new Model('model')))
+            ->chat(new ChatRequest(new Conversation(['What is 17 times 23?']), reasoningEffort: ReasoningEffort::HIGH));
+
+        $this->assertSame('391', $response->getText());
+        $this->assertSame(FinishReason::STOP, $response->getResult()->getFinishReason());
+    }
+
+    public function testReasoningBeforeAToolCallKeepsTheInvocation(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(json_encode(['choices' => [[
+            'message' => ['role' => 'assistant', 'content' => [
+                ['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'private reasoning']], 'closed' => true],
+            ], 'tool_calls' => [['id' => 'q8xuqyyUM', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{"a":20,"b":22}']]]],
+            'finish_reason' => 'tool_calls',
+        ]]], JSON_THROW_ON_ERROR)));
+
+        $result = (new Mistral('key', $client))->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Add 20 and 22.']))));
+
+        $this->assertSame('add', $result->getToolCalls()[0]->name);
+        $this->assertSame('', (string) $result->getMessage()->getContent());
     }
 }
