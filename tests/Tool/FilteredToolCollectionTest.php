@@ -11,7 +11,9 @@ use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolCollection;
 use ByCerfrance\LlmApiLib\Tool\ToolCollectionInterface;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -39,7 +41,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testIncludeFilter(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['tool_a', 'tool_b']);
+        $filtered = new FilteredToolCollection($this->createCollection(), include: ['tool_a', 'tool_b']);
 
         $this->assertTrue($filtered->has('tool_a'));
         $this->assertTrue($filtered->has('tool_b'));
@@ -49,7 +51,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testIncludeSingleTool(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['tool_b']);
+        $filtered = new FilteredToolCollection($this->createCollection(), include: ['tool_b']);
 
         $this->assertFalse($filtered->has('tool_a'));
         $this->assertTrue($filtered->has('tool_b'));
@@ -63,7 +65,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testExcludeFilter(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['!tool_c']);
+        $filtered = new FilteredToolCollection($this->createCollection(), exclude: ['tool_c']);
 
         $this->assertTrue($filtered->has('tool_a'));
         $this->assertTrue($filtered->has('tool_b'));
@@ -73,7 +75,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testExcludeMultiple(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['!tool_a', '!tool_c']);
+        $filtered = new FilteredToolCollection($this->createCollection(), exclude: ['tool_a', 'tool_c']);
 
         $this->assertFalse($filtered->has('tool_a'));
         $this->assertTrue($filtered->has('tool_b'));
@@ -82,12 +84,12 @@ class FilteredToolCollectionTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
-    // Include takes priority over exclude
+    // Include and exclude together
     // -----------------------------------------------------------------------
 
-    public function testIncludeTakesPriorityOverExclude(): void
+    public function testExcludeAppliesToIncludedTools(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['tool_a', '!tool_c']);
+        $filtered = new FilteredToolCollection($this->createCollection(), include: ['tool_a', 'tool_c'], exclude: ['tool_c']);
 
         $this->assertTrue($filtered->has('tool_a'));
         $this->assertFalse($filtered->has('tool_b'));
@@ -96,12 +98,63 @@ class FilteredToolCollectionTest extends TestCase
     }
 
     // -----------------------------------------------------------------------
+    // Empty and absent lists
+    // -----------------------------------------------------------------------
+
+    public function testEmptyIncludeListExposesNothing(): void
+    {
+        $filtered = new FilteredToolCollection($this->createCollection(), include: []);
+
+        $this->assertSame(0, $filtered->count());
+        $this->assertFalse($filtered->has('tool_a'));
+        $this->assertSame([], $filtered->jsonSerialize());
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Tool "tool_a" is not allowed by filter');
+        $filtered->execute(new ToolCall(id: 'call_1', name: 'tool_a', arguments: []));
+    }
+
+    public function testEmptyIncludeListExposesNothingEvenWithExclusions(): void
+    {
+        $filtered = new FilteredToolCollection($this->createCollection(), include: [], exclude: ['tool_c']);
+
+        $this->assertSame(0, $filtered->count());
+    }
+
+    public function testNoFilterAllowsAll(): void
+    {
+        $filtered = new FilteredToolCollection($this->createCollection());
+
+        $this->assertSame(3, $filtered->count());
+        $this->assertTrue($filtered->has('tool_a'));
+        $this->assertTrue($filtered->has('tool_b'));
+        $this->assertTrue($filtered->has('tool_c'));
+    }
+
+    public function testNullIncludeAppliesOnlyExclusions(): void
+    {
+        $filtered = new FilteredToolCollection($this->createCollection(), include: null, exclude: ['tool_a']);
+
+        $this->assertFalse($filtered->has('tool_a'));
+        $this->assertSame(2, $filtered->count());
+    }
+
+    #[TestWith([['tool_a', '!tool_c'], []])]
+    #[TestWith([null, ['!tool_c']])]
+    public function testRemovedNegationSyntaxIsRejected(?array $include, array $exclude): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The "!tool_c" syntax is no longer supported: pass "tool_c" in the exclude argument.');
+        new FilteredToolCollection($this->createCollection(), $include, $exclude);
+    }
+
+    // -----------------------------------------------------------------------
     // get() with filtered tools
     // -----------------------------------------------------------------------
 
     public function testGetAllowedTool(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['tool_a']);
+        $filtered = new FilteredToolCollection($this->createCollection(), include: ['tool_a']);
 
         $tool = $filtered->get('tool_a');
         $this->assertSame('tool_a', $tool->getName());
@@ -109,7 +162,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testGetFilteredToolThrowsException(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['tool_a']);
+        $filtered = new FilteredToolCollection($this->createCollection(), include: ['tool_a']);
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('Tool "tool_b" not found in collection');
@@ -122,7 +175,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testExecuteAllowedTool(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['tool_a']);
+        $filtered = new FilteredToolCollection($this->createCollection(), include: ['tool_a']);
 
         $toolCall = new ToolCall(id: 'call_1', name: 'tool_a', arguments: []);
         $result = $filtered->execute($toolCall);
@@ -132,7 +185,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testExecuteFilteredToolThrowsException(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['tool_a']);
+        $filtered = new FilteredToolCollection($this->createCollection(), include: ['tool_a']);
 
         $toolCall = new ToolCall(id: 'call_1', name: 'tool_b', arguments: []);
 
@@ -147,7 +200,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testIteratorRespectsFilter(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['!tool_b']);
+        $filtered = new FilteredToolCollection($this->createCollection(), exclude: ['tool_b']);
 
         $names = array_map(
             fn ($tool) => $tool->getName(),
@@ -159,7 +212,7 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testJsonSerializeRespectsFilter(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), ['tool_a', 'tool_c']);
+        $filtered = new FilteredToolCollection($this->createCollection(), include: ['tool_a', 'tool_c']);
 
         $serialized = $filtered->jsonSerialize();
 
@@ -174,18 +227,8 @@ class FilteredToolCollectionTest extends TestCase
 
     public function testImplementsToolCollectionInterface(): void
     {
-        $filtered = new FilteredToolCollection($this->createCollection(), []);
+        $filtered = new FilteredToolCollection($this->createCollection());
 
         $this->assertInstanceOf(ToolCollectionInterface::class, $filtered);
-    }
-
-    public function testEmptyFilterAllowsAll(): void
-    {
-        $filtered = new FilteredToolCollection($this->createCollection(), []);
-
-        $this->assertSame(3, $filtered->count());
-        $this->assertTrue($filtered->has('tool_a'));
-        $this->assertTrue($filtered->has('tool_b'));
-        $this->assertTrue($filtered->has('tool_c'));
     }
 }

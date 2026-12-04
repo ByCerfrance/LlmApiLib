@@ -106,6 +106,8 @@ Existing tool collections, MCP and OpenAPI collections feed ChatRequest directly
 
 `ChatRequest` takes exactly one `ToolCollectionInterface`, in its `tools:` argument and in `withTools()`. 1.x `withTools()` was variadic and accepted single tools and several collections. Put single tools in `new ToolCollection($first, $second)`. No built-in collection merges several collections. `new ToolCollection(...$first, ...$second)` copies their tools into one collection, as 1.x did; it reads each collection immediately, which runs the discovery of an MCP or OpenAPI collection.
 
+`FilteredToolCollection` takes two lists instead of one list with `!` prefixes: `new FilteredToolCollection($tools, include: ['a'], exclude: ['b'])`. Replace `['a', 'b']` with `include: ['a', 'b']` and `['!c']` with `exclude: ['c']`. Two behaviors change: an empty `include` list now exposes no tool (1.x exposed all of them; leave `include` out for no allow-list), and `exclude` applies even when `include` is given (1.x ignored exclusions then). A name starting with `!` is rejected with an `InvalidArgumentException`.
+
 An exception thrown by a tool callback is no longer propagated as is. Under the default `ToolErrorPolicy::STOP`, the chat throws a `RuntimeException` with the message `Tool "name" failed (execution_failed).` and the original exception in `getPrevious()`. Update `catch` blocks that match the callback's own exception class.
 
 Check callbacks that relied on implicit array casts. An integer result such as `42` now reaches the model as `42` rather than `[42]`. Return an explicit array to keep the old list shape. For application objects, return the intended value explicitly or implement `JsonSerializable`; see [callback return values](docs/tools.md#callback-return-values).

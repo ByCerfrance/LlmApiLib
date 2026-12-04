@@ -46,7 +46,7 @@ $api = new OpenApi(
     headers: $token ? ['Authorization' => 'Bearer ' . $token] : [],
     baseUrl: $baseUrl,
 );
-$tools = new FilteredToolCollection($api, [$operation]);
+$tools = new FilteredToolCollection($api, include: [$operation]);
 $response = $chat->chat(new ChatRequest(new Conversation([$prompt]), tools: $tools));
 echo $response->getText() . PHP_EOL;
 ```
