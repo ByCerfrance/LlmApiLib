@@ -28,6 +28,7 @@ use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\Ovh\Ovh;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
+use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Tests\Provider\OpenAiCompatible\OpenAiCompatibleTestCase;
 use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
@@ -59,6 +60,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(JsonTransport::class)]
 #[UsesClass(ChatContentBuilder::class)]
 #[UsesClass(ProviderChatRequest::class)]
+#[UsesClass(ProviderException::class)]
 #[UsesClass(JsonSchemaArgumentsValidator::class)]
 #[UsesClass(ToolExecutor::class)]
 #[UsesClass(TokenUsage::class)]

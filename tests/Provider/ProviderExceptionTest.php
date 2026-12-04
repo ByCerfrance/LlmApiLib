@@ -82,6 +82,11 @@ class ProviderExceptionTest extends TestCase
         yield 'Mistral root error prefers the named type' => ['{"object":"error","message":"Invalid model","type":"invalid_model","param":null,"code":"1500"}', 400, FailureKind::INVALID_REQUEST, null, 'invalid_model'];
         yield 'Mistral numeric code alone' => ['{"object":"error","message":"Invalid model","code":"1500"}', 400, FailureKind::INVALID_REQUEST, null, '1500'];
         yield 'Google compatibility list' => ['[{"error":{"code":400,"message":"Invalid value","status":"INVALID_ARGUMENT"}}]', 400, FailureKind::INVALID_REQUEST, null, 'INVALID_ARGUMENT'];
+        yield 'Gemini invalid key' => ['{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}', 400, FailureKind::AUTHENTICATION, null, 'API_KEY_INVALID'];
+        yield 'Gemini invalid key on the compatibility endpoint' => ['[{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}]', 400, FailureKind::AUTHENTICATION, null, 'API_KEY_INVALID'];
+        yield 'detail reason takes precedence over the status' => ['{"error":{"code":429,"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.Help"},{"reason":"RATE_LIMIT_EXCEEDED"}]}}', 429, FailureKind::RATE_LIMIT, null, 'RATE_LIMIT_EXCEEDED'];
+        yield 'unsafe detail reason is ignored' => ['{"error":{"status":"INVALID_ARGUMENT","details":["text",{"reason":"secret prompt text"},{"reason":400}]}}', 400, FailureKind::INVALID_REQUEST, null, 'INVALID_ARGUMENT'];
+        yield 'details that are not a list' => ['{"error":{"status":"INVALID_ARGUMENT","details":"secret prompt text"}}', 400, FailureKind::INVALID_REQUEST, null, 'INVALID_ARGUMENT'];
         yield 'root fields without the error marker' => ['{"type":"invalid_model","code":"1500"}', 400, FailureKind::INVALID_REQUEST, null, null];
     }
 
@@ -93,6 +98,48 @@ class ProviderExceptionTest extends TestCase
         self::assertSame($kind, $exception->getKind());
         self::assertSame($reason, $exception->getFinishReason());
         self::assertSame($code, $exception->getProviderReason());
+    }
+
+    public function testFromHttpErrorKeepsTheSameMetadataAsAResponse(): void
+    {
+        $exception = ProviderException::fromHttpError(
+            'provider',
+            400,
+            '{"error":{"message":"secret prompt","type":"invalid_request_error","param":"model","code":"model_not_found"},"usage":{"prompt_tokens":4,"completion_tokens":1,"total_tokens":5}}',
+            '3',
+            'req-1',
+        );
+
+        self::assertSame(FailureKind::INVALID_REQUEST, $exception->getKind());
+        self::assertSame(400, $exception->getCode());
+        self::assertSame('model_not_found', $exception->getProviderReason());
+        self::assertSame('model', $exception->getProviderParameter());
+        self::assertSame(3000, $exception->getRetryAfterMs());
+        self::assertSame('req-1', $exception->getRequestId());
+        self::assertSame('provider', $exception->getProviderId());
+        self::assertSame(5, $exception->getReportedUsage()?->getTotalTokens());
+        self::assertStringNotContainsString('secret', $exception->getMessage());
+        self::assertNull(ProviderException::fromHttpError('provider', 500, 'not JSON')->getRequestId());
+    }
+
+    /** @return iterable<string, array{array<string, string>, string|null}> */
+    public static function requestIdHeaderProvider(): iterable
+    {
+        yield 'OpenAI' => [['x-request-id' => 'req-openai'], 'req-openai'];
+        yield 'plain header' => [['request-id' => 'req-plain'], 'req-plain'];
+        yield 'Mistral' => [['mistral-correlation-id' => 'req-mistral'], 'req-mistral'];
+        yield 'OVH' => [['x-kong-request-id' => 'req-ovh'], 'req-ovh'];
+        yield 'first known header wins' => [['x-kong-request-id' => 'req-ovh', 'x-request-id' => 'req-openai'], 'req-openai'];
+        yield 'empty header is skipped' => [['x-request-id' => '', 'mistral-correlation-id' => 'req-mistral'], 'req-mistral'];
+        yield 'unknown header' => [['x-trace-id' => 'trace'], null];
+    }
+
+    /** @param array<string, string> $headers */
+    #[DataProvider('requestIdHeaderProvider')]
+    public function testRequestIdIsReadFromTheHeaderOfEachProvider(array $headers, ?string $requestId): void
+    {
+        self::assertSame($requestId, ProviderException::requestIdFrom(static fn (string $name): string => $headers[$name] ?? ''));
+        self::assertSame($requestId, ProviderException::fromResponse('provider', new Response('{}', 500, headers: $headers))->getRequestId());
     }
 
     public function testFromResponseKeepsTheRejectedParameter(): void

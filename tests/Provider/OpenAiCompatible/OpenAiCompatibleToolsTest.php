@@ -24,6 +24,7 @@ use ByCerfrance\LlmApiLib\Payload\ChatPayload;
 use ByCerfrance\LlmApiLib\Payload\ModelChatBuilder;
 use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
+use ByCerfrance\LlmApiLib\Provider\FailoverProvider;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
@@ -70,6 +71,7 @@ use RuntimeException;
 #[UsesClass(JsonTransport::class)]
 #[UsesClass(ChatContentBuilder::class)]
 #[UsesClass(Generic::class)]
+#[UsesClass(FailoverProvider::class)]
 #[UsesClass(ProviderChatRequest::class)]
 #[UsesClass(ProviderException::class)]
 #[UsesClass(AbstractTool::class)]
@@ -150,6 +152,51 @@ class OpenAiCompatibleToolsTest extends TestCase
         $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
     }
 
+    public function testToolCallIndexIsNotKeptAsAContinuationField(): void
+    {
+        $signature = ['google' => ['thought_signature' => 'signature']];
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(json_encode($this->indexedToolTurn([
+            ['id' => 'one', 'type' => 'function', 'function' => ['name' => 'calculate', 'arguments' => '{"n":2}'], 'index' => 0],
+            ['id' => 'two', 'type' => 'function', 'function' => ['name' => 'calculate', 'arguments' => '{"n":3}'], 'index' => 1, 'extra_content' => $signature],
+        ]), JSON_THROW_ON_ERROR)));
+
+        $calls = (new Generic('https://example.test/chat', 'key', $client))
+            ->complete(new ProviderChatRequest(new Model('tools'), new ChatRequest(new Conversation(['Calculate']))))
+            ->getToolCalls();
+
+        $this->assertNull($calls[0]->additionalFields);
+        $this->assertSame(['extra_content' => $signature], $calls[1]->additionalFields);
+    }
+
+    public function testIndexedToolCallsContinueThroughFailover(): void
+    {
+        $tool = new Tool('calculate', 'Calculate', ['type' => 'object'], static fn (array $args): string => (string) ($args['n'] * 2));
+        $requests = [];
+        $responses = [
+            $this->indexedToolTurn([['id' => 'one', 'type' => 'function', 'function' => ['name' => 'calculate', 'arguments' => '{"n":2}'], 'index' => 0]]),
+            $this->finalTurn(),
+        ];
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(2))->method('sendRequest')->willReturnCallback(
+            static function (RequestInterface $request) use (&$responses, &$requests): ResponseInterface {
+                $requests[] = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
+
+                return new Response(json_encode(array_shift($responses), JSON_THROW_ON_ERROR));
+            },
+        );
+        $failover = new FailoverProvider(
+            new Generic('https://example.test/chat', 'key', $client, id: 'first'),
+            new Generic('https://example.test/chat', 'key', $client, id: 'second'),
+        );
+
+        $response = (new Chat($failover, new Model('tools')))->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
+
+        $this->assertSame('Done', $response->getText());
+        $this->assertSame(['id', 'type', 'function'], array_keys($requests[1]['messages'][1]['tool_calls'][0]));
+        $this->assertSame('4', $requests[1]['messages'][2]['content']);
+    }
+
     /** @param list<array<string, mixed>> $responses */
     private function chat(array $responses, array &$requests): Chat
     {
@@ -174,6 +221,12 @@ class OpenAiCompatibleToolsTest extends TestCase
         ], $calls);
 
         return ['choices' => [['message' => ['role' => 'assistant', 'content' => 'Calculating', 'tool_calls' => $toolCalls], 'finish_reason' => 'tool_calls']]];
+    }
+
+    /** @param list<array<string, mixed>> $toolCalls Tool calls as Mistral returns them, with their position. */
+    private function indexedToolTurn(array $toolCalls): array
+    {
+        return ['choices' => [['message' => ['role' => 'assistant', 'content' => '', 'tool_calls' => $toolCalls], 'finish_reason' => 'tool_calls']]];
     }
 
     private function finalTurn(): array
