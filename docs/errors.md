@@ -20,12 +20,13 @@ Find out why a chat or an image generation failed, and react without parsing err
 | `getKind()` | `FailureKind`: the category of the failure |
 | `getFinishReason()` | `FinishReason` when the provider stopped the generation: `LENGTH`, `CONTENT_FILTER`, `RECITATION`… |
 | `getProviderReason()` | Native code of the provider, for logs and diagnostics: `moderation_blocked`, `IMAGE_SAFETY`, `MAX_TOKENS`… |
+| `getProviderParameter()` | Request field the provider rejected, when it names one: `temperature`, `messages[2].content`… |
 | `getCode()` | HTTP status, when there is one |
 | `getReportedUsage()` | Tokens the provider reports as consumed, when it reports them |
 | `getRequestId()`, `getProviderId()` | Identify the call for support requests |
 | `isTransient()` | Whether retrying the same call may succeed |
 
-Provider error bodies are never kept, because they may repeat the submitted content: only short codes are.
+Provider error bodies are never kept, because they may repeat the submitted content: only short codes and field names are. The exception message includes them, for example `Provider "OpenAi" returned HTTP 400 (invalid_type on "temperature").`
 
 ## Failure kinds
 
