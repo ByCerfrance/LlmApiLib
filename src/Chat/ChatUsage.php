@@ -23,6 +23,13 @@ readonly class ChatUsage implements ChatInterface
             $this->record($failure->getResponse());
 
             throw $failure;
+        } catch (InterruptedChatInterface $failure) {
+            // The turns completed before the failure were paid for.
+            foreach ($failure->getTurns() as $turn) {
+                $this->collector->addTurn($turn);
+            }
+
+            throw $failure;
         }
         $this->record($response);
 

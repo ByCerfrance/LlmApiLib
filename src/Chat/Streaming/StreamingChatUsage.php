@@ -7,6 +7,7 @@ namespace ByCerfrance\LlmApiLib\Chat\Streaming;
 use ByCerfrance\LlmApiLib\Chat\ChatRequestInterface;
 use ByCerfrance\LlmApiLib\Chat\ChatResponseInterface;
 use ByCerfrance\LlmApiLib\Chat\ChatUsage;
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatInterface;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use Override;
 
@@ -42,6 +43,13 @@ readonly class StreamingChatUsage implements StreamingChatInterface
                         return;
                     }
                 }
+            } catch (InterruptedChatInterface $failure) {
+                // The turns completed before the failure were paid for.
+                foreach ($failure->getTurns() as $turn) {
+                    $this->collector->addTurn($turn);
+                }
+
+                throw $failure;
             } finally {
                 $stream->close();
                 $control->remove($closer);

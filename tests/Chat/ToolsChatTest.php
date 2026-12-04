@@ -13,6 +13,9 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatInterface;
+use ByCerfrance\LlmApiLib\Chat\InterruptedProviderException;
 use ByCerfrance\LlmApiLib\Chat\ToolChoice;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
@@ -51,6 +54,8 @@ use RuntimeException;
 #[CoversClass(InvocationRegistry::class)]
 #[CoversClass(JsonSchemaArgumentsValidator::class)]
 #[CoversClass(ChatTool::class)]
+#[CoversClass(InterruptedChatException::class)]
+#[CoversClass(InterruptedProviderException::class)]
 #[UsesClass(ChatRequest::class)]
 #[UsesClass(ChatResponse::class)]
 #[UsesClass(Conversation::class)]
@@ -223,9 +228,87 @@ class ToolsChatTest extends TestCase
         try {
             $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool), maxToolIterations: 1));
             $this->fail('Iteration limit should stop execution.');
-        } catch (RuntimeException $exception) {
+        } catch (InterruptedChatException $exception) {
             $this->assertStringContainsString('Maximum tool iterations', $exception->getMessage());
             $this->assertSame(1, $executions);
+            $this->assertCount(2, $exception->getTurns());
+            // The question, both assistant turns and the one tool result.
+            $this->assertCount(4, $exception->getConversation());
+        }
+    }
+
+    public function testToolFailureCarriesTheCompletedTurnAndTheResultsObtained(): void
+    {
+        $failure = new RuntimeException('Database is down.');
+        $executions = 0;
+        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions, $failure): string {
+            return ++$executions === 1 ? 'first' : throw $failure;
+        });
+        $turn = $this->toolTurn($this->call('one'), $this->call('two'), $this->call('three'));
+        [$chat] = $this->chat([$turn]);
+
+        try {
+            $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
+            $this->fail('A failing tool must stop the execution.');
+        } catch (InterruptedChatException $exception) {
+            $this->assertSame('Tool "calculate" failed (execution_failed).', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+            $this->assertSame([$turn], $exception->getTurns());
+            $this->assertSame(2, $executions);
+            $messages = iterator_to_array($exception->getConversation(), false);
+            $this->assertCount(3, $messages);
+            $this->assertSame($turn->getMessage(), $messages[1]);
+            $this->assertInstanceOf(ToolResult::class, $messages[2]);
+            $this->assertSame('one', $messages[2]->getToolCallId());
+        }
+    }
+
+    public function testProviderFailureOnALaterTurnKeepsItsMetadataAndAResumableHistory(): void
+    {
+        $executions = 0;
+        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): string {
+            $executions++;
+
+            return 'done';
+        });
+        $failure = ScriptedChatProvider::failure(FailureKind::RATE_LIMIT, 429, 2000);
+        $turn = $this->toolTurn($this->call('one'));
+        [$chat, $provider] = $this->chat([$turn, $failure, $this->finalTurn()]);
+        $request = new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool));
+
+        try {
+            $chat->chat($request);
+            $this->fail('The provider failure must surface.');
+        } catch (ProviderException $exception) {
+            $this->assertInstanceOf(InterruptedProviderException::class, $exception);
+            $this->assertSame($failure, $exception->getPrevious());
+            $this->assertSame(FailureKind::RATE_LIMIT, $exception->getKind());
+            $this->assertSame(429, $exception->getCode());
+            $this->assertSame(2000, $exception->getRetryAfterMs());
+            $this->assertSame('scripted', $exception->getProviderId());
+            $this->assertTrue($exception->isTransient());
+            $this->assertSame([$turn], $exception->getTurns());
+            $this->assertCount(3, $exception->getConversation());
+        }
+
+        $response = $chat->chat($request->withConversation($exception->getConversation()));
+
+        $this->assertSame('Done', $response->getText());
+        $this->assertSame(1, $executions);
+        $this->assertCount(3, $provider->requests);
+    }
+
+    public function testProviderFailureOnTheFirstTurnIsLeftUntouched(): void
+    {
+        $failure = ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503);
+        [$chat] = $this->chat([$failure]);
+
+        try {
+            $chat->chat('Calculate');
+            $this->fail('The provider failure must surface.');
+        } catch (ProviderException $exception) {
+            $this->assertSame($failure, $exception);
+            $this->assertNotInstanceOf(InterruptedChatInterface::class, $exception);
         }
     }
 

@@ -14,6 +14,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardException;
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Observation\ExecutionEvent;
@@ -59,6 +60,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(UsageObserver::class)]
 #[CoversClass(ObservedProvider::class)]
 #[CoversClass(ChatUsage::class)]
+#[UsesClass(InterruptedChatException::class)]
 #[UsesClass(ExecutionEvent::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(ChatResult::class)]
@@ -238,6 +240,22 @@ class AccountingTest extends TestCase
             $this->fail('Expected rejection.');
         } catch (GuardException) {
             $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
+        }
+    }
+
+    public function testTurnsCompletedBeforeAnInterruptionAreStillCounted(): void
+    {
+        $chat = $this->createMock(ChatInterface::class);
+        $chat->expects($this->once())->method('chat')
+            ->willThrowException(new InterruptedChatException('Tool failed.', [$this->chatResult(), $this->chatResult()], new Conversation()));
+        $collector = new UsageCollector();
+
+        try {
+            (new ChatUsage($chat, $collector))->chat('Hi');
+            $this->fail('Expected the interruption to propagate.');
+        } catch (InterruptedChatException) {
+            $this->assertSame(2, $collector->snapshot()->recordCount);
+            $this->assertSame(30, $collector->snapshot()->get('total', 'token')->getValue());
         }
     }
 

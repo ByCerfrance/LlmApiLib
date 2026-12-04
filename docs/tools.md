@@ -83,6 +83,8 @@ use ByCerfrance\LlmApiLib\Tool\ToolErrorPolicy;
 $request = $request->withToolErrorPolicy(ToolErrorPolicy::RETURN_ERROR);
 ```
 
+With `STOP`, the calls that follow the failing one are not executed and nothing more is sent to the model. The exception is an `InterruptedChatException` carrying the completed turns and the results already obtained: see [Errors and refusals](errors.md#chat-recover-what-happened-before-a-failure).
+
 Invalid schema configuration still stops execution. Tool argument JSON must describe an object. Original JSON preserves nested object/array distinctions during validation.
 
 ## Continuation and repeated calls
