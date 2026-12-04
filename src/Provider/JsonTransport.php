@@ -74,7 +74,7 @@ readonly class JsonTransport
                 'The provider returned invalid JSON.',
                 previous: $failure,
                 kind: FailureKind::INVALID_RESPONSE,
-                requestId: $response->getHeaderLine('x-request-id') ?: null,
+                requestId: ProviderException::requestIdFrom($response->getHeaderLine(...)),
                 providerId: $provider
             );
         }
@@ -83,7 +83,7 @@ readonly class JsonTransport
             throw new ProviderException(
                 'Expected a JSON response object.',
                 kind: FailureKind::INVALID_RESPONSE,
-                requestId: $response->getHeaderLine('x-request-id') ?: null,
+                requestId: ProviderException::requestIdFrom($response->getHeaderLine(...)),
                 providerId: $provider
             );
         }
