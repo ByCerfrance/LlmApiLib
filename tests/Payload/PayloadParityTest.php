@@ -10,7 +10,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\ResponseFormat\JsonObjectFormat;
 use ByCerfrance\LlmApiLib\Chat\ResponseFormat\JsonSchemaFormat;
-use ByCerfrance\LlmApiLib\Chat\ResponseFormat\TextFormat;
+use ByCerfrance\LlmApiLib\Chat\ResponseFormat\TextResponseFormat;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
 use ByCerfrance\LlmApiLib\Chat\ToolChoice;
 use ByCerfrance\LlmApiLib\Content\ArrayContent;
@@ -52,7 +52,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(JsonObjectFormat::class)]
 #[UsesClass(JsonSchemaFormat::class)]
-#[UsesClass(TextFormat::class)]
+#[UsesClass(TextResponseFormat::class)]
 #[UsesClass(Tool::class)]
 #[UsesClass(AbstractTool::class)]
 #[UsesClass(ToolCall::class)]
@@ -147,7 +147,7 @@ class PayloadParityTest extends TestCase
         $payloadBuilder = new PayloadBuilder();
 
         $formats = [
-            new TextFormat(),
+            new TextResponseFormat(),
             new JsonObjectFormat(),
             new JsonSchemaFormat('Schema', ['type' => 'object'], true),
         ];

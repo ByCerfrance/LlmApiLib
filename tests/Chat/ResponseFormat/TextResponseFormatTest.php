@@ -2,19 +2,19 @@
 
 namespace ByCerfrance\LlmApiLib\Tests\Chat\ResponseFormat;
 
-use ByCerfrance\LlmApiLib\Chat\ResponseFormat\TextFormat;
+use ByCerfrance\LlmApiLib\Chat\ResponseFormat\TextResponseFormat;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(TextFormat::class)]
+#[CoversClass(TextResponseFormat::class)]
 #[UsesClass(Capability::class)]
-class TextFormatTest extends TestCase
+class TextResponseFormatTest extends TestCase
 {
     public function testJsonSerialize(): void
     {
-        $format = new TextFormat();
+        $format = new TextResponseFormat();
 
         $this->assertEquals(
             ['type' => 'text'],
@@ -24,7 +24,7 @@ class TextFormatTest extends TestCase
 
     public function testRequiredCapabilities(): void
     {
-        $format = new TextFormat();
+        $format = new TextResponseFormat();
 
         $this->assertEquals(
             [Capability::TEXT],

@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Chat\Conversation\Message;
 
 use ByCerfrance\LlmApiLib\Content\ContentInterface;
-use ByCerfrance\LlmApiLib\Model\CapabilityRequirement;
+use ByCerfrance\LlmApiLib\Model\CapabilityRequirementInterface;
 use JsonSerializable;
 
-interface MessageInterface extends CapabilityRequirement, JsonSerializable
+interface MessageInterface extends CapabilityRequirementInterface, JsonSerializable
 {
     /**
      * Get role of message.

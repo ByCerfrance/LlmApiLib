@@ -14,6 +14,7 @@ class ReasoningEffortTest extends TestCase
     public function testValues(): void
     {
         $this->assertSame('none', ReasoningEffort::NONE->value);
+        $this->assertSame('minimal', ReasoningEffort::MINIMAL->value);
         $this->assertSame('low', ReasoningEffort::LOW->value);
         $this->assertSame('medium', ReasoningEffort::MEDIUM->value);
         $this->assertSame('high', ReasoningEffort::HIGH->value);
@@ -23,6 +24,7 @@ class ReasoningEffortTest extends TestCase
     public function testFromString(): void
     {
         $this->assertSame(ReasoningEffort::NONE, ReasoningEffort::from('none'));
+        $this->assertSame(ReasoningEffort::MINIMAL, ReasoningEffort::from('minimal'));
         $this->assertSame(ReasoningEffort::LOW, ReasoningEffort::from('low'));
         $this->assertSame(ReasoningEffort::MEDIUM, ReasoningEffort::from('medium'));
         $this->assertSame(ReasoningEffort::HIGH, ReasoningEffort::from('high'));
@@ -43,6 +45,6 @@ class ReasoningEffortTest extends TestCase
 
     public function testCaseCount(): void
     {
-        $this->assertCount(5, ReasoningEffort::cases());
+        $this->assertCount(6, ReasoningEffort::cases());
     }
 }
