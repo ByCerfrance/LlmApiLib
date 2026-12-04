@@ -58,6 +58,8 @@ With a streaming transport, HttpStreamable accepts either application/json or te
 
 The progressive path supports negotiated versions 2025-03-26 and 2025-06-18. It includes the negotiated protocol version and any session ID on subsequent requests. Notifications and shutdown use the supplied PSR-18 client. Without a streaming transport, the existing JSON-only path remains available.
 
+`CurlStreamingTransport` is the transport used for chat streaming. Its `timeoutMs` limits each MCP request as a whole, and it does not reuse the proxy or TLS configuration of the PSR-18 client: see [Configure the streaming transport](streaming.md#configure-the-streaming-transport).
+
 ## Filter the exposed tools
 
 Use this configuration variant before creating the ChatRequest:

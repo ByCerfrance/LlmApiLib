@@ -23,10 +23,23 @@ Find out why a chat or an image generation failed, and react without parsing err
 | `getProviderParameter()` | Request field the provider rejected, when it names one: `temperature`, `messages[2].content`… |
 | `getCode()` | HTTP status, when there is one |
 | `getReportedUsage()` | Tokens the provider reports as consumed, when it reports them |
+| `getRetryAfterMs()` | Delay in milliseconds asked by the `Retry-After` header (seconds or HTTP date), or null when there is none |
 | `getRequestId()`, `getProviderId()` | Identify the call for support requests |
 | `isTransient()` | Whether retrying the same call may succeed |
 
 Provider error bodies are never kept, because they may repeat the submitted content: only short codes and field names are. The exception message includes them, for example `Provider "OpenAi" returned HTTP 400 (invalid_type on "temperature").`
+
+Other failures are plain `RuntimeException`s:
+
+| Case | Details |
+| --- | --- |
+| A tool fails under the default `ToolErrorPolicy::STOP` | Message `Tool "name" failed (execution_failed).`; the reason is `unknown_tool`, `invalid_arguments` or `execution_failed`, and the original exception is in `getPrevious()` |
+| The model still requests tools after `maxToolIterations` rounds | Message `Maximum tool iterations (10) exceeded.`, with the configured limit |
+| The model requests tools although the request has no tools or sets `ToolChoice::NONE` | Message `The provider requested tools when tool execution was not enabled.` |
+| A guard rejects a response | `GuardException`: the response is in `getResponse()`, the guard's own exception in `getPrevious()` |
+| An MCP or OpenAPI call fails | HTTP error, JSON-RPC error or error reported by the tool. During a chat, it follows the tool error policy like any tool failure; discovery and direct calls throw it as is |
+
+`ProviderException` and `GuardException` extend `RuntimeException`: catch them before a generic `RuntimeException`.
 
 ## Failure kinds
 

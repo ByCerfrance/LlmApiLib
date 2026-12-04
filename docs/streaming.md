@@ -40,7 +40,7 @@ try {
 
 Text appears in fragments. The final `completed` event carries the assembled ChatResponse. Without tools, its history contains the question and the answer: two messages.
 
-Every OpenAI-compatible provider has a streaming class with the same constructor shape, the streaming transport coming after the HTTP client:
+Every OpenAI-compatible provider has a streaming class with the same constructor shape, the streaming transport coming after the HTTP client. `StreamingGeneric` takes the endpoint `uri` first, before the API key:
 
 | Provider | Streaming class |
 | --- | --- |
@@ -53,6 +53,23 @@ Every OpenAI-compatible provider has a streaming class with the same constructor
 `GoogleNative` does not stream. With Mistral reasoning, only the answer is emitted as `text.delta`: nothing is displayed while the model reasons.
 
 The ordinary PSR-18 client remains available for synchronous calls. Streaming uses a separate cURL-multi transport because PSR-18 does not guarantee progressive delivery. Terminal, web server or reverse-proxy output buffering may separately affect what a human sees.
+
+## Configure the streaming transport
+
+`CurlStreamingTransport` takes two timeouts in milliseconds:
+
+```php
+$transport = new CurlStreamingTransport(timeoutMs: 300000, connectTimeoutMs: 10000);
+```
+
+| Argument | Default | Meaning |
+| --- | --- | --- |
+| `timeoutMs` | `120000` | Limit for the whole transfer, from the request to the last byte |
+| `connectTimeoutMs` | `10000` | Limit for establishing the connection |
+
+`timeoutMs` is not an idle timeout: a stream that lasts longer is cut, even while text is still arriving. The provider then throws a `ProviderException` of kind `TRANSPORT`. Raise it when answers can take longer.
+
+The transport opens its own cURL handle. It does not reuse the configuration of the PSR-18 client: a proxy or TLS options set on that client do not apply to streamed calls.
 
 ## Understand the events
 
