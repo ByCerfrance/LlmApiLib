@@ -7,10 +7,10 @@ namespace ByCerfrance\LlmApiLib\Chat\ResponseFormat;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use Override;
 
-class TextResponseFormat implements ResponseFormatInterface
+readonly class TextResponseFormat implements ResponseFormatInterface
 {
     #[Override]
-    public function jsonSerialize(): mixed
+    public function jsonSerialize(): array
     {
         return ['type' => 'text'];
     }

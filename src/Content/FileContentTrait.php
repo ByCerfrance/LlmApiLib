@@ -6,6 +6,7 @@ namespace ByCerfrance\LlmApiLib\Content;
 
 use RuntimeException;
 
+/** @internal Reads a local file or a stream for the content classes. */
 trait FileContentTrait
 {
     private static function fileToBase64(string $path, ?string &$mimeType = null): string

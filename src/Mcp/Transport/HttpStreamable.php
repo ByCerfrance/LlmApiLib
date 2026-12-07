@@ -41,7 +41,9 @@ class HttpStreamable implements TransportInterface
      * @param array<string, string> $headers Additional HTTP headers (e.g. Authorization)
      * @param StreamingTransportInterface|null $streamingTransport Sends the requests and reads their answers
      *                                                             progressively, instead of the PSR-18 client
-     * @param Closure|null $notificationHandler Receives each notification of an SSE answer, as a decoded array
+     * @param (Closure(array<string, mixed> $notification): void)|null $notificationHandler Receives each notification
+     *        of an SSE answer as its decoded JSON-RPC message (`jsonrpc`, `method` and optional `params`); the return
+     *        value is ignored
      */
     public function __construct(
         private readonly string $uri,

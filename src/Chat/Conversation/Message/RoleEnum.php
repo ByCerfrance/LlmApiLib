@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Chat\Conversation\Message;
 
 use JsonSerializable;
+use Override;
 
 enum RoleEnum: string implements JsonSerializable
 {
@@ -13,9 +14,8 @@ enum RoleEnum: string implements JsonSerializable
     case SYSTEM = 'system';
     case TOOL = 'tool';
 
-    /**
-     * @inheritDoc
-     */
+    /** Kept so that PayloadBuilder, which resolves JsonSerializable values only, gives builders the role as a string. */
+    #[Override]
     public function jsonSerialize(): string
     {
         return $this->value;

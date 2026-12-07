@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Usage;
 
-/** Compact totals without history or ID retention. Feed each record exactly once. */
+/** @internal Compact totals without history or ID retention. Feed each record exactly once. */
 class UsageAccumulator
 {
     /** @var array<string, UsageTotal> */

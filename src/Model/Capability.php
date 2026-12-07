@@ -14,6 +14,5 @@ enum Capability: string
     case REASONING = 'reasoning';
     case TEXT = 'text';
     case TOOLS = 'tools';
-    case VIDEO = 'video';
     case VISION = 'vision';
 }

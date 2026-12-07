@@ -7,7 +7,12 @@ namespace ByCerfrance\LlmApiLib\Payload;
 use JsonSerializable;
 use Override;
 
-/** @internal Identifies the root chat payload so builders never rewrite nested schemas. */
+/**
+ * Root of a chat request payload, passed through the payload builders.
+ *
+ * A builder tests `instanceof ChatPayload` to adapt the root only, so that nested arrays such as tool schemas
+ * are never rewritten.
+ */
 readonly class ChatPayload implements JsonSerializable
 {
     /** @param array<string, mixed> $payload */
