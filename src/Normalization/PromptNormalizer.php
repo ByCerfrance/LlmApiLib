@@ -25,7 +25,7 @@ readonly class PromptNormalizer implements PromptNormalizerInterface
      * @param (Closure(MessageInterface, TextContent): TextFormat)|null $textFormatResolver Optional per-content chat format declaration; image prompts use $textFormat.
      */
     public function __construct(
-        private array $targets = [],
+        private array $targets,
         private ?TextNormalizerInterface $textNormalizer = null,
         private ?ImageNormalizerInterface $imageNormalizer = null,
         private TextFormat $textFormat = TextFormat::UNKNOWN,

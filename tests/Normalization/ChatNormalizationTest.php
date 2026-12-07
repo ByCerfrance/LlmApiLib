@@ -170,7 +170,7 @@ class ChatNormalizationTest extends TestCase
         self::assertSame($call, $actual[2]->getToolCalls()[0]);
         self::assertSame(0, $normalized->getTemperature());
         self::assertSame($normalized, $normalizer->normalize($normalized));
-        self::assertSame($request, (new PromptNormalizer())->normalize($request));
+        self::assertSame($request, (new PromptNormalizer([]))->normalize($request));
     }
 
     public function testMultipartContentUsesExplicitFormatResolverAndImageNormalizer(): void

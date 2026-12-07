@@ -139,7 +139,7 @@ Choose either response-level ChatUsage or provider-attempt observation for a col
 - ChatResponseInterface includes the final result, all turns, usage, continuation (`toConversation()`, `reply()`) and `getText()`.
 - ChatResultInterface includes parsed tool calls and actual provider/model metadata.
 - ModelInterface exposes nullable capability knowledge, technical limits/constraints and optional getPricing().
-- ChatProviderInterface executes one turn; ImageProviderInterface executes standalone image generation.
+- ChatProviderInterface executes one turn; ImageProviderInterface executes standalone image generation. `Provider\JsonTransport` is internal to the library's providers: build failures with `ProviderException::fromResponse()` in your own provider.
 - ImageRequestInterface exposes the prompt, the count, the provider options, `getAspectRatio()` (a portable ratio such as `1:1`, or null) and `getImages()` (ordered image inputs, empty for text-only generation). ProviderImageRequest applies the ImageRequest rules (non-empty prompt, positive count, valid options, ratio and image inputs) to every implementation. Image providers implement `generate(ProviderImageRequestInterface): ImageResultInterface`.
 - `FinishReason` has a `RECITATION` case in addition to the four 1.x cases: exhaustive `match` expressions over it must handle that case. Composite reasons such as `content_filter: RECITATION` parse to `RECITATION` (`CONTENT_FILTER` in 1.x), and `FinishReasonGuardChat` rejects it by default.
 - `FailureKind` is a new enum, returned by `ProviderException::getKind()`. HTTP 4xx errors with a moderation code (`moderation_blocked`, `content_policy_violation`, `content_filter`) have the kind `CONTENT_REFUSED`, not `INVALID_REQUEST`.

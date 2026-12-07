@@ -117,7 +117,7 @@ readonly class OpenAiImages implements ImageProviderInterface
         }
         $endpoint = $editing ? 'edits' : 'generations';
         $response = $this->transport->post($this->id, 'https://api.openai.com/v1/images/' . $endpoint, $body, ['Authorization' => 'Bearer ' . $this->apiKey]);
-        $data = $this->transport->decode($response, $this->id);
+        $data = $this->transport->decode($this->id, $response);
 
         try {
             $images = [];
