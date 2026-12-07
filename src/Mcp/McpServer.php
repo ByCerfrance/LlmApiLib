@@ -364,17 +364,30 @@ class McpServer extends AbstractLazyToolCollection
     /**
      * Extract text content from MCP tool result content array.
      *
-     * @param array $content MCP content array [{type, text}, ...]
+     * @param mixed $content MCP content array [{type, text}, ...], as received from the server
      *
      * @return string Concatenated text from all text content items
+     * @throws RuntimeException When the content is not a list of content items
      */
-    private function extractTextFromContent(array $content): string
+    private function extractTextFromContent(mixed $content): string
     {
+        if (!is_array($content)) {
+            throw new RuntimeException('MCP server returned an invalid tool result.');
+        }
         $texts = [];
 
         foreach ($content as $item) {
+            if (!is_array($item)) {
+                throw new RuntimeException('MCP server returned an invalid tool result.');
+            }
+
             if (($item['type'] ?? null) === 'text') {
-                $texts[] = $item['text'] ?? '';
+                $text = $item['text'] ?? '';
+
+                if (!is_string($text)) {
+                    throw new RuntimeException('MCP server returned an invalid tool result.');
+                }
+                $texts[] = $text;
             }
         }
 

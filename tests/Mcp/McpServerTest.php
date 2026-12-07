@@ -691,6 +691,22 @@ class McpServerTest extends TestCase
         $server->callTool('failing', []);
     }
 
+    #[TestWith(['text'])]
+    #[TestWith([['text']])]
+    #[TestWith([[['type' => 'text', 'text' => ['nested']]]])]
+    public function testCallToolRejectsAMalformedResult(mixed $content): void
+    {
+        $server = $this->createInitializedServer(
+            tools: [['name' => 'odd', 'description' => 'Odd', 'inputSchema' => []]],
+            extraRequestResponses: [$this->jsonRpcResult(['content' => $content])],
+        );
+        $server->initialize();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('MCP server returned an invalid tool result.');
+        $server->callTool('odd', []);
+    }
+
     public function testCallToolSendsCorrectJsonRpc(): void
     {
         $capturedRequests = [];
