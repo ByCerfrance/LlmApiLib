@@ -13,6 +13,6 @@ readonly class SystemMessage extends Message
 {
     public function __construct(string|ContentInterface $content)
     {
-        parent::__construct($content, RoleEnum::SYSTEM);
+        parent::__construct($content, Role::SYSTEM);
     }
 }

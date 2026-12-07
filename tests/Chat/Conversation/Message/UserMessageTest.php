@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Tests\Chat\Conversation\Message;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(UserMessage::class)]
 #[UsesClass(Message::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(TextContent::class)]
 class UserMessageTest extends TestCase
 {
@@ -22,7 +22,7 @@ class UserMessageTest extends TestCase
     {
         $message = new UserMessage('hello');
 
-        $this->assertSame(RoleEnum::USER, $message->getRole());
+        $this->assertSame(Role::USER, $message->getRole());
     }
 
     public function testContentFromString(): void
@@ -47,7 +47,7 @@ class UserMessageTest extends TestCase
 
         $json = $message->jsonSerialize();
 
-        $this->assertSame(RoleEnum::USER, $json['role']);
+        $this->assertSame(Role::USER, $json['role']);
         $this->assertInstanceOf(TextContent::class, $json['content']);
     }
 

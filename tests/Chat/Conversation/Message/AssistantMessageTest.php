@@ -6,7 +6,7 @@ namespace ByCerfrance\LlmApiLib\Tests\Chat\Conversation\Message;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
@@ -20,7 +20,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(AssistantMessage::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(TextContent::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(NullContent::class)]
 #[UsesClass(Capability::class)]
@@ -30,7 +30,7 @@ class AssistantMessageTest extends TestCase
     {
         $message = new AssistantMessage(content: 'Hello');
 
-        $this->assertSame(RoleEnum::ASSISTANT, $message->getRole());
+        $this->assertSame(Role::ASSISTANT, $message->getRole());
         $this->assertInstanceOf(TextContent::class, $message->getContent());
         $this->assertSame('Hello', (string)$message->getContent());
         $this->assertFalse($message->hasToolCalls());
@@ -103,7 +103,7 @@ class AssistantMessageTest extends TestCase
 
         $json = $message->jsonSerialize();
 
-        $this->assertSame(RoleEnum::ASSISTANT, $json['role']);
+        $this->assertSame(Role::ASSISTANT, $json['role']);
         $this->assertInstanceOf(TextContent::class, $json['content']);
         $this->assertArrayNotHasKey('tool_calls', $json);
     }
@@ -118,7 +118,7 @@ class AssistantMessageTest extends TestCase
 
         $json = $message->jsonSerialize();
 
-        $this->assertSame(RoleEnum::ASSISTANT, $json['role']);
+        $this->assertSame(Role::ASSISTANT, $json['role']);
         $this->assertArrayNotHasKey('content', $json);
         $this->assertArrayHasKey('tool_calls', $json);
         $this->assertCount(1, $json['tool_calls']);

@@ -11,7 +11,7 @@ use ByCerfrance\LlmApiLib\Chat\ChatResponse;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
@@ -81,7 +81,7 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(Message::class)]
 #[UsesClass(UserMessage::class)]
 #[UsesClass(AssistantMessage::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(FinishReason::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(RawJsonContent::class)]

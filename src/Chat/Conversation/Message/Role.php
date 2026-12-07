@@ -7,7 +7,7 @@ namespace ByCerfrance\LlmApiLib\Chat\Conversation\Message;
 use JsonSerializable;
 use Override;
 
-enum RoleEnum: string implements JsonSerializable
+enum Role: string implements JsonSerializable
 {
     case USER = 'user';
     case ASSISTANT = 'assistant';

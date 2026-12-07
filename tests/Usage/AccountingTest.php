@@ -12,7 +12,7 @@ use ByCerfrance\LlmApiLib\Chat\ChatUsage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardException;
 use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
 use ByCerfrance\LlmApiLib\Content\TextContent;
@@ -74,7 +74,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(TextContent::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(ToolErrorPolicy::class)]
 #[UsesClass(GuardException::class)]
 #[UsesClass(Model::class)]

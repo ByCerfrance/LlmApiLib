@@ -12,7 +12,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\MessageInterface;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\ProviderAssistantMessage;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\SystemMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
@@ -83,7 +83,7 @@ use RuntimeException;
 #[UsesClass(ProviderAssistantMessage::class)]
 #[UsesClass(SystemMessage::class)]
 #[UsesClass(UserMessage::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(ArrayContent::class)]
 #[UsesClass(ImageUrlContent::class)]
 #[UsesClass(JsonContent::class)]

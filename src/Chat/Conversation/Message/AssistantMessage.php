@@ -29,7 +29,7 @@ readonly class AssistantMessage extends Message
         string|ContentInterface|null $content = null,
         array $toolCalls = [],
     ) {
-        parent::__construct($content, RoleEnum::ASSISTANT);
+        parent::__construct($content, Role::ASSISTANT);
 
         if (!array_is_list($toolCalls)) {
             throw new InvalidArgumentException('Expected a list of ToolCall values.');

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Tests\Payload;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Payload\BuildContext;
 use ByCerfrance\LlmApiLib\Payload\BuilderInterface;
@@ -21,7 +21,7 @@ use stdClass;
 #[UsesClass(BuildContext::class)]
 #[UsesClass(ChatPayload::class)]
 #[UsesClass(Message::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(TextContent::class)]
 class PayloadBuilderTest extends TestCase
 {

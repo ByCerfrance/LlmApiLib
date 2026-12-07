@@ -195,7 +195,7 @@ Rules:
   - Classes instantiated transitively by the code under test (e.g., `Message` constructor creates
     `TextContent` from a string, OpenAI-compatible providers create a `JsonTransport`)
   - Parent classes of instantiated classes (e.g., `AbstractTool` when instantiating `Tool`)
-  - Enums used during execution (e.g., `RoleEnum`, `Capability`)
+  - Enums used during execution (e.g., `Role`, `Capability`)
   - Builders and helpers called by the code under test (e.g., `PayloadBuilder` called by a provider)
 
 When adding a new test or modifying existing code, trace the execution path and ensure all touched

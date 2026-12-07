@@ -19,14 +19,14 @@ readonly class Message implements MessageInterface
      */
     public function __construct(
         string|ContentInterface|null $content,
-        private RoleEnum $role = RoleEnum::USER,
+        private Role $role = Role::USER,
     ) {
         // The chat loop recognises assistant turns and tool results by class, not by role.
-        if ($role === RoleEnum::TOOL || ($role === RoleEnum::ASSISTANT && !$this instanceof AssistantMessage)) {
+        if ($role === Role::TOOL || ($role === Role::ASSISTANT && !$this instanceof AssistantMessage)) {
             throw new InvalidArgumentException(sprintf(
                 'A message with the role "%s" must be built with %s.',
                 $role->value,
-                $role === RoleEnum::TOOL ? 'Tool\\ToolResult' : 'AssistantMessage',
+                $role === Role::TOOL ? 'Tool\\ToolResult' : 'AssistantMessage',
             ));
         }
         $this->content = match (get_debug_type($content)) {
@@ -37,7 +37,7 @@ readonly class Message implements MessageInterface
     }
 
     #[Override]
-    public function getRole(): RoleEnum
+    public function getRole(): Role
     {
         return $this->role;
     }

@@ -7,7 +7,7 @@ namespace ByCerfrance\LlmApiLib\Normalization;
 use ByCerfrance\LlmApiLib\Chat\ChatRequestInterface;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\MessageInterface;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Content\TextFormat;
 use ByCerfrance\LlmApiLib\Image\ImageRequest;
@@ -56,10 +56,10 @@ readonly class PromptNormalizer implements PromptNormalizerInterface
 
         foreach ($request->getConversation() as $message) {
             $target = match ($message->getRole()) {
-                RoleEnum::SYSTEM => PromptTarget::SYSTEM,
-                RoleEnum::USER => PromptTarget::USER,
-                RoleEnum::ASSISTANT => PromptTarget::ASSISTANT_HISTORY,
-                RoleEnum::TOOL => PromptTarget::TOOL_RESULT,
+                Role::SYSTEM => PromptTarget::SYSTEM,
+                Role::USER => PromptTarget::USER,
+                Role::ASSISTANT => PromptTarget::ASSISTANT_HISTORY,
+                Role::TOOL => PromptTarget::TOOL_RESULT,
             };
             $normalized = in_array($target, $this->targets, true) ? $this->messageNormalizer->normalize($message) : $message;
             $messages[] = $normalized;

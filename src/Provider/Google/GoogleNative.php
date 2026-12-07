@@ -6,7 +6,7 @@ namespace ByCerfrance\LlmApiLib\Provider\Google;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\ProviderAssistantMessage;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\OutputModality;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
@@ -165,7 +165,7 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
             }
             $parts = $this->parts($message->getContent());
 
-            if ($message->getRole() === RoleEnum::SYSTEM) {
+            if ($message->getRole() === Role::SYSTEM) {
                 if ($contents !== []) {
                     throw new InvalidArgumentException('Native system instructions must precede conversation messages.');
                 }
@@ -183,10 +183,10 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 throw new InvalidArgumentException('Function-call history requires native continuation metadata.');
             }
 
-            if (!in_array($message->getRole(), [RoleEnum::USER, RoleEnum::ASSISTANT], true)) {
+            if (!in_array($message->getRole(), [Role::USER, Role::ASSISTANT], true)) {
                 throw new InvalidArgumentException('Unsupported native message role.');
             }
-            $contents[] = ['role' => $message->getRole() === RoleEnum::ASSISTANT ? 'model' : 'user', 'parts' => $parts];
+            $contents[] = ['role' => $message->getRole() === Role::ASSISTANT ? 'model' : 'user', 'parts' => $parts];
         }
 
         if ($contents === []) {

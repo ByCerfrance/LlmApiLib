@@ -13,6 +13,6 @@ readonly class UserMessage extends Message
 {
     public function __construct(string|ContentInterface $content)
     {
-        parent::__construct($content, RoleEnum::USER);
+        parent::__construct($content, Role::USER);
     }
 }
