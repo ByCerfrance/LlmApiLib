@@ -7,8 +7,10 @@ namespace ByCerfrance\LlmApiLib\Mcp;
 use ByCerfrance\LlmApiLib\Mcp\Transport\TransportInterface;
 use ByCerfrance\LlmApiLib\Tool\AbstractLazyToolCollection;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
+use ByCerfrance\LlmApiLib\Tool\ToolName;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use Composer\InstalledVersions;
+use JsonException;
 use Override;
 use RuntimeException;
 use stdClass;
@@ -78,11 +80,16 @@ class McpServer extends AbstractLazyToolCollection
     /**
      * Call a tool on the MCP server.
      *
-     * @param string $name Tool name, as known by the MCP server
+     * The name is sent to the server as it is: no tool is looked up in the collection, and neither the name
+     * nor the arguments are validated.
+     *
+     * @param string $name Original tool name, as listed by the MCP server (McpTool::getOriginalName()), not
+     *                     the name exposed to the model when they differ ("files.read", not "files_read")
      * @param array $arguments Tool arguments
      *
      * @return string Tool result as text
-     * @throws RuntimeException On JSON-RPC error, tool execution error, or transport error
+     * @throws RuntimeException On JSON-RPC error, tool execution error, transport error, or arguments that
+     *                          cannot be encoded as JSON
      */
     public function callTool(string $name, array $arguments): string
     {
@@ -90,17 +97,22 @@ class McpServer extends AbstractLazyToolCollection
     }
 
     #[Override]
-    public function execute(ToolCall $toolCall): ToolResult
+    public function execute(ToolCall $call): ToolResult
     {
-        $tool = $this->get($toolCall->name);
-        // Decoded as objects, the original JSON keeps nested empty objects from becoming arrays.
-        $arguments = json_decode($toolCall->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
+        $tool = $this->get($call->name);
+
+        try {
+            // Decoded as objects, the original JSON keeps nested empty objects from becoming arrays.
+            $arguments = json_decode($call->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new RuntimeException('MCP tool arguments cannot be encoded as JSON.', previous: $exception);
+        }
 
         return new ToolResult(
-            toolCallId: $toolCall->id,
+            toolCallId: $call->id,
             content: $this->requestToolCall(
                 $tool instanceof McpTool ? $tool->getOriginalName() : $tool->getName(),
-                $arguments instanceof stdClass ? $arguments : (object)$toolCall->arguments,
+                $arguments instanceof stdClass ? $arguments : (object)$call->arguments,
             ),
         );
     }
@@ -200,7 +212,7 @@ class McpServer extends AbstractLazyToolCollection
             $result = $this->sendJsonRpc('tools/list', $params);
 
             foreach ($result['tools'] ?? [] as $toolData) {
-                $name = self::exposedName($toolData['name']);
+                $name = ToolName::sanitize($toolData['name']);
 
                 if (isset($this->tools[$name])) {
                     throw new RuntimeException(sprintf('MCP tools share the name "%s".', $name));
@@ -225,14 +237,6 @@ class McpServer extends AbstractLazyToolCollection
                 $cursors[] = $cursor;
             }
         } while (null !== $cursor);
-    }
-
-    /**
-     * Providers only accept tool names matching ^[a-zA-Z0-9_-]{1,64}$.
-     */
-    private static function exposedName(string $name): string
-    {
-        return substr((string)preg_replace('/[^a-zA-Z0-9_-]/u', '_', $name), 0, 64);
     }
 
     /**
@@ -267,7 +271,8 @@ class McpServer extends AbstractLazyToolCollection
      * @param array|null $params Method parameters
      *
      * @return array The "result" field from the JSON-RPC response
-     * @throws RuntimeException On transport error, JSON-RPC error or invalid response envelope
+     * @throws RuntimeException On transport error, JSON-RPC error, invalid response envelope or parameters
+     *                          that cannot be encoded as JSON
      */
     private function sendJsonRpc(string $method, ?array $params = null): array
     {
@@ -282,8 +287,18 @@ class McpServer extends AbstractLazyToolCollection
             $body['params'] = $params;
         }
 
-        $responseBody = $this->transport->request(json_encode($body, JSON_THROW_ON_ERROR));
-        $json = json_decode($responseBody, true, flags: JSON_THROW_ON_ERROR);
+        try {
+            $payload = json_encode($body, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new RuntimeException('MCP request cannot be encoded as JSON.', previous: $exception);
+        }
+        $responseBody = $this->transport->request($payload);
+
+        try {
+            $json = json_decode($responseBody, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new RuntimeException('MCP server returned invalid JSON.', previous: $exception);
+        }
 
         // A list is a batch (or an empty body): only the response to this request is accepted.
         if (!is_array($json) || array_is_list($json)

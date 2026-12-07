@@ -86,7 +86,7 @@ abstract class AbstractLazyToolCollection implements ToolCollectionInterface
     }
 
     #[Override]
-    abstract public function execute(ToolCall $toolCall): ToolResult;
+    abstract public function execute(ToolCall $call): ToolResult;
 
     #[Override]
     public function count(): int

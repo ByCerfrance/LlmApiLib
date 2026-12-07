@@ -14,11 +14,17 @@ use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkResponse;
 use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkTransport;
 use ByCerfrance\LlmApiLib\Tool\AbstractLazyToolCollection;
 use ByCerfrance\LlmApiLib\Tool\AbstractTool;
+use ByCerfrance\LlmApiLib\Tool\FilteredToolCollection;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolCollectionInterface;
+use ByCerfrance\LlmApiLib\Tool\ToolInterface;
+use ByCerfrance\LlmApiLib\Tool\ToolName;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
 use ByCerfrance\LlmApiLib\Transport\SseEvent;
+use Closure;
+use InvalidArgumentException;
+use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -34,7 +40,9 @@ use Throwable;
 #[UsesClass(McpTool::class)]
 #[UsesClass(HttpStreamable::class)]
 #[UsesClass(AbstractTool::class)]
+#[UsesClass(FilteredToolCollection::class)]
 #[UsesClass(ToolCall::class)]
+#[UsesClass(ToolName::class)]
 #[UsesClass(ToolResult::class)]
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
@@ -445,6 +453,42 @@ class McpServerTest extends TestCase
         $this->assertSame('files.read', json_decode($capturedRequests[2], true)['params']['name']);
     }
 
+    public function testFiltersUseTheExposedNames(): void
+    {
+        $capturedRequests = [];
+        $server = $this->createInitializedServer(
+            tools: [
+                ['name' => 'files.read', 'description' => 'Read', 'inputSchema' => ['type' => 'object']],
+                ['name' => 'files.delete', 'description' => 'Delete', 'inputSchema' => ['type' => 'object']],
+            ],
+            capturedRequests: $capturedRequests,
+        );
+        $filtered = new FilteredToolCollection($server, exclude: ['files_delete']);
+
+        // Building the filter does not start the discovery.
+        $this->assertSame([], $capturedRequests);
+        $this->assertSame(['files_read'], array_map(
+            static fn (ToolInterface $tool): string => $tool->getName(),
+            $filtered->jsonSerialize(),
+        ));
+        $this->assertFalse($filtered->has('files_delete'));
+
+        // The transport double expects no tools/call: the excluded tool is not executed.
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Tool "files_delete" is not allowed by filter');
+        $filtered->execute(new ToolCall('call_1', 'files_delete', []));
+    }
+
+    public function testFilterOnAnOriginalNameIsRejected(): void
+    {
+        $transport = $this->createMock(TransportInterface::class);
+        $transport->expects($this->never())->method('request');
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Tool name "files.delete" cannot match an exposed tool: filters use the exposed names, made of 1 to 64 letters, digits, "_" and "-" (for example "files_delete").');
+        new FilteredToolCollection(new McpServer($transport), exclude: ['files.delete']);
+    }
+
     public function testToolsSharingAnExposedNameAreRejected(): void
     {
         $server = $this->createInitializedServer(tools: [
@@ -601,7 +645,7 @@ class McpServerTest extends TestCase
         $server->initialize();
 
         $toolCall = new ToolCall(id: 'call_123', name: 'calculator', arguments: ['expr' => '6*7']);
-        $result = $server->execute($toolCall);
+        $result = $server->execute(call: $toolCall);
 
         $this->assertInstanceOf(ToolResult::class, $result);
         $this->assertSame('call_123', $result->getToolCallId());
@@ -687,6 +731,91 @@ class McpServerTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('MCP HTTP error (500 Internal Server Error)');
         $server->initialize();
+    }
+
+    public function testInvalidJsonFromTheServerIsATransportFailure(): void
+    {
+        foreach ([
+            static fn (McpServer $server) => $server->initialize(),
+            static fn (McpServer $server) => count($server),
+            static fn (McpServer $server) => $server->has('my_tool'),
+        ] as $access) {
+            try {
+                $access(new McpServer(transport: $this->createTransport(requestResponses: ['secret payload'])));
+                $this->fail('Invalid JSON must be rejected.');
+            } catch (RuntimeException $exception) {
+                $this->assertSame('MCP server returned invalid JSON.', $exception->getMessage());
+                $this->assertInstanceOf(JsonException::class, $exception->getPrevious());
+            }
+        }
+    }
+
+    public static function unencodableCalls(): iterable
+    {
+        yield 'direct call' => [static fn (McpServer $server) => $server->callTool('my_tool', ['score' => INF]), 'MCP request cannot be encoded as JSON.'];
+        yield 'tool call' => [
+            static fn (McpServer $server) => $server->execute(new ToolCall('call_1', 'my_tool', ['score' => INF])),
+            'MCP tool arguments cannot be encoded as JSON.',
+        ];
+    }
+
+    #[DataProvider('unencodableCalls')]
+    public function testArgumentsThatCannotBeEncodedAreNotSentToTheServer(Closure $call, string $message): void
+    {
+        // The transport double only expects the two requests of the handshake.
+        $server = $this->createInitializedServer(
+            tools: [['name' => 'my_tool', 'description' => 'Tool', 'inputSchema' => ['type' => 'object']]],
+        );
+
+        try {
+            $call($server);
+            $this->fail('Arguments that are not JSON encodable must be rejected.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame($message, $exception->getMessage());
+            $this->assertInstanceOf(JsonException::class, $exception->getPrevious());
+        }
+    }
+
+    public function testBufferedSseAnswersPassEnvelopeValidation(): void
+    {
+        $notifications = [];
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(4))->method('sendRequest')->willReturnCallback(
+            static function (RequestInterface $request): Response {
+                $rpc = json_decode((string)$request->getBody(), true, flags: JSON_THROW_ON_ERROR);
+
+                if (!isset($rpc['id'])) {
+                    return new Response('', 202);
+                }
+                $message = json_encode(['jsonrpc' => '2.0', 'id' => $rpc['id'], 'result' => match ($rpc['method']) {
+                    'initialize' => ['protocolVersion' => '2025-06-18', 'capabilities' => []],
+                    'tools/list' => ['tools' => [['name' => 'my_tool', 'inputSchema' => ['type' => 'object']]]],
+                    default => ['content' => [['type' => 'text', 'text' => 'buffered']]],
+                }], JSON_THROW_ON_ERROR);
+
+                // Discovery is answered as JSON, the other requests as SSE preceded by a notification.
+                return $rpc['method'] === 'tools/list'
+                    ? new Response($message, 200, ['Content-Type' => 'application/json'])
+                    : new Response(
+                        "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\ndata: $message\n\n",
+                        200,
+                        ['Content-Type' => 'text/event-stream'],
+                    );
+            },
+        );
+        $server = new McpServer(
+            new HttpStreamable(
+                'https://mcp.example.com/mcp',
+                $client,
+                notificationHandler: static function (array $notification) use (&$notifications): void {
+                    $notifications[] = $notification['method'];
+                },
+            ),
+            '2025-06-18',
+        );
+
+        $this->assertSame('buffered', $server->callTool('my_tool', []));
+        $this->assertSame(['notifications/progress', 'notifications/progress'], $notifications);
     }
 
     public function testStreamedResponsesPassEnvelopeValidation(): void

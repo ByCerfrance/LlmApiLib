@@ -7,13 +7,16 @@ namespace ByCerfrance\LlmApiLib\OpenApi;
 use Berlioz\Http\Message\Request;
 use ByCerfrance\LlmApiLib\Tool\AbstractLazyToolCollection;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
+use ByCerfrance\LlmApiLib\Tool\ToolName;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use cebe\openapi\spec\OpenApi as OpenApiSpec;
 use cebe\openapi\spec\Operation;
 use cebe\openapi\spec\Parameter;
 use cebe\openapi\spec\PathItem;
 use cebe\openapi\spec\Schema;
+use JsonException;
 use Override;
+use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use RuntimeException;
 use SensitiveParameter;
@@ -73,11 +76,14 @@ class OpenApi extends AbstractLazyToolCollection
      * Dispatches arguments to path parameters, query parameters, header parameters
      * and request body based on the OpenAPI operation metadata.
      *
-     * @param string $operationId The tool name of the operation (its operationId, as exposed to the model)
+     * @param string $operationId Exposed tool name of the operation (ToolInterface::getName()): its operationId
+     *                            with every character other than letters, digits, "_" and "-" replaced by "_",
+     *                            truncated to 64 characters ("pets_list", not "pets.list")
      * @param array $arguments Arguments from the LLM tool call
      *
      * @return string Response body as string
-     * @throws RuntimeException On HTTP error, missing required parameters or invalid parameter values
+     * @throws RuntimeException On unknown operation, HTTP or transport error, missing required parameters,
+     *                          invalid parameter values or arguments that cannot be encoded as JSON
      */
     public function callOperation(string $operationId, array $arguments): string
     {
@@ -85,14 +91,18 @@ class OpenApi extends AbstractLazyToolCollection
     }
 
     #[Override]
-    public function execute(ToolCall $toolCall): ToolResult
+    public function execute(ToolCall $call): ToolResult
     {
-        // Decoded as objects, so that nested empty objects are not sent as empty lists.
-        $bodyArguments = (array)json_decode($toolCall->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
-        $result = $this->sendOperation($toolCall->name, $toolCall->arguments, $bodyArguments);
+        try {
+            // Decoded as objects, so that nested empty objects are not sent as empty lists.
+            $bodyArguments = (array)json_decode($call->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw self::unencodableArguments($call->name, $exception);
+        }
+        $result = $this->sendOperation($call->name, $call->arguments, $bodyArguments);
 
         return new ToolResult(
-            toolCallId: $toolCall->id,
+            toolCallId: $call->id,
             content: $result,
         );
     }
@@ -184,7 +194,11 @@ class OpenApi extends AbstractLazyToolCollection
             );
 
             if (!empty($payload)) {
-                $body = json_encode((object)$payload, JSON_THROW_ON_ERROR);
+                try {
+                    $body = json_encode((object)$payload, JSON_THROW_ON_ERROR);
+                } catch (JsonException $exception) {
+                    throw self::unencodableArguments($operationId, $exception);
+                }
                 $headers['Content-Type'] = 'application/json';
             }
         }
@@ -197,7 +211,15 @@ class OpenApi extends AbstractLazyToolCollection
             headers: $headers,
         );
 
-        $response = $this->client->sendRequest($request);
+        try {
+            $response = $this->client->sendRequest($request);
+        } catch (ClientExceptionInterface $exception) {
+            // The client's message may hold the URL and its query: it is only kept as the previous exception.
+            throw new RuntimeException(
+                sprintf('OpenAPI request failed for operation "%s".', $operationId),
+                previous: $exception,
+            );
+        }
 
         if ($response->getStatusCode() >= 400) {
             throw new RuntimeException(
@@ -211,6 +233,14 @@ class OpenApi extends AbstractLazyToolCollection
         }
 
         return $response->getBody()->getContents();
+    }
+
+    private static function unencodableArguments(string $operationId, JsonException $exception): RuntimeException
+    {
+        return new RuntimeException(
+            sprintf('Arguments of OpenAPI operation "%s" cannot be encoded as JSON.', $operationId),
+            previous: $exception,
+        );
     }
 
     #[Override]
@@ -318,12 +348,7 @@ class OpenApi extends AbstractLazyToolCollection
                 $description = $operation->summary ?? $operation->description ?? '';
 
                 // Providers reject a whole request when one tool name is outside ^[a-zA-Z0-9_-]{1,64}$.
-                $name = substr(
-                    preg_replace('/[^a-zA-Z0-9_-]/u', '_', $operationId)
-                        ?? (string)preg_replace('/[^a-zA-Z0-9_-]/', '_', $operationId),
-                    0,
-                    64,
-                );
+                $name = ToolName::sanitize($operationId);
 
                 if (isset($tools[$name])) {
                     throw new RuntimeException(sprintf('OpenAPI operations share the tool name "%s".', $name));

@@ -16,6 +16,8 @@ use Override;
 readonly class McpTool extends AbstractTool
 {
     /**
+     * @internal Built by McpServer during tool discovery.
+     *
      * @param string $name Tool name exposed to the model
      * @param string $description Tool description from MCP tools/list
      * @param array $parameters JSON Schema (inputSchema) from MCP tools/list

@@ -6,8 +6,16 @@ namespace ByCerfrance\LlmApiLib\Tests\Mcp\Transport;
 
 use ByCerfrance\LlmApiLib\Mcp\Transport\HttpStreamable;
 use ByCerfrance\LlmApiLib\Mcp\Transport\TransportInterface;
+use ByCerfrance\LlmApiLib\Transport\SseDecoder;
+use ByCerfrance\LlmApiLib\Transport\SseEvent;
+use Closure;
+use Exception;
+use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -18,6 +26,8 @@ use RuntimeException;
 use SensitiveParameter;
 
 #[CoversClass(HttpStreamable::class)]
+#[UsesClass(SseDecoder::class)]
+#[UsesClass(SseEvent::class)]
 class HttpStreamableTest extends TestCase
 {
     /**
@@ -52,6 +62,15 @@ class HttpStreamableTest extends TestCase
             ->willReturnCallback(fn (string $name): array => isset($headers[$name]) ? [$headers[$name]] : []);
 
         return $response;
+    }
+
+    /**
+     * A PSR-18 failure that is not a RuntimeException, with a message that must not surface.
+     */
+    private function createClientFailure(): ClientExceptionInterface
+    {
+        return new class ('Could not connect to https://user:secret@mcp.example.com/mcp') extends Exception implements ClientExceptionInterface {
+        };
     }
 
     /**
@@ -158,18 +177,137 @@ class HttpStreamableTest extends TestCase
         $this->assertSame(['value'], $req->getHeader('X-Custom'));
     }
 
-    public function testRequestThrowsOnSseResponse(): void
+    public function testRequestReadsABufferedSseResponse(): void
     {
+        $response = '{"jsonrpc":"2.0","id":7,"result":{"tools":[]}}';
         $captured = [];
         $client = $this->createCapturingClient([
-            $this->createResponse(body: 'data: {}', headers: ['Content-Type' => 'text/event-stream']),
+            $this->createResponse(
+                body: ": keep-alive\n\n"
+                    . "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n"
+                    . "event: ping\ndata: ignored\n\n"
+                    . "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\"}\n\n"
+                    . "data: $response\n\n"
+                    . "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/late\"}\n\n",
+                headers: ['Content-Type' => 'text/event-stream; charset=utf-8', 'Mcp-Session-Id' => 'sse-session'],
+            ),
+        ], $captured);
+        $notifications = [];
+        $transport = new HttpStreamable(
+            'https://mcp.example.com/mcp',
+            $client,
+            notificationHandler: static function (array $notification) use (&$notifications): void {
+                $notifications[] = $notification['method'];
+            },
+        );
+
+        $this->assertSame($response, $transport->request('{"jsonrpc":"2.0","id":7,"method":"tools/list"}'));
+        // Notifications are delivered in order; the stream is not read past the correlated response.
+        $this->assertSame(['notifications/progress', 'notifications/message'], $notifications);
+        $this->assertSame('sse-session', $transport->getSessionId());
+    }
+
+    public function testBufferedSseResponseNeedsNoNotificationHandler(): void
+    {
+        $response = '{"jsonrpc":"2.0","id":"a","error":{"code":-32601,"message":"Method not found"}}';
+        $captured = [];
+        $client = $this->createCapturingClient([
+            $this->createResponse(
+                body: "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\ndata: $response\n\n",
+                headers: ['Content-Type' => 'text/event-stream'],
+            ),
+        ], $captured);
+
+        $transport = new HttpStreamable('https://mcp.example.com/mcp', $client);
+
+        $this->assertSame($response, $transport->request('{"jsonrpc":"2.0","id":"a","method":"tools/list"}'));
+    }
+
+    public static function unusableSseBodies(): iterable
+    {
+        yield 'no event' => ['', 'MCP SSE interrupted before the correlated response. Request was not replayed.'];
+        yield 'notification only' => [
+            "data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n",
+            'MCP SSE interrupted before the correlated response. Request was not replayed.',
+        ];
+        yield 'unterminated response' => [
+            'data: {"jsonrpc":"2.0","id":1,"result":{}}',
+            'MCP SSE interrupted before the correlated response. Request was not replayed.',
+        ];
+        yield 'response to another request' => [
+            "data: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}\n\n",
+            'MCP response ID or result/error envelope is invalid.',
+        ];
+        yield 'server request' => [
+            "data: {\"jsonrpc\":\"2.0\",\"id\":\"server\",\"method\":\"sampling/createMessage\"}\n\n",
+            'Server-initiated MCP requests are not supported.',
+        ];
+        yield 'invalid JSON' => ["data: {not json\n\n", 'MCP server returned invalid JSON.'];
+    }
+
+    #[DataProvider('unusableSseBodies')]
+    public function testBufferedSseResponseWithoutCorrelatedResponseThrows(string $body, string $message): void
+    {
+        $captured = [];
+        // The request is sent once: it is not replayed.
+        $client = $this->createCapturingClient([
+            $this->createResponse(body: $body, headers: ['Content-Type' => 'text/event-stream']),
         ], $captured);
 
         $transport = new HttpStreamable('https://mcp.example.com/mcp', $client);
 
         $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('SSE stream (text/event-stream), which is not supported');
-        $transport->request('{}');
+        $this->expectExceptionMessage($message);
+        $transport->request('{"jsonrpc":"2.0","id":1,"method":"tools/call"}');
+    }
+
+    public function testInvalidJsonInBufferedSseResponseKeepsItsCause(): void
+    {
+        $captured = [];
+        $client = $this->createCapturingClient([
+            $this->createResponse(body: "data: {secret payload\n\n", headers: ['Content-Type' => 'text/event-stream']),
+        ], $captured);
+
+        try {
+            (new HttpStreamable('https://mcp.example.com/mcp', $client))->request('{"jsonrpc":"2.0","id":1,"method":"tools/call"}');
+            $this->fail('Invalid JSON must be rejected.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('MCP server returned invalid JSON.', $exception->getMessage());
+            $this->assertInstanceOf(JsonException::class, $exception->getPrevious());
+        }
+    }
+
+    public function testBufferedSseResponseCannotAnswerARequestWithoutId(): void
+    {
+        $captured = [];
+        $client = $this->createCapturingClient([
+            $this->createResponse(body: "data: {}\n\n", headers: ['Content-Type' => 'text/event-stream']),
+        ], $captured);
+
+        $transport = new HttpStreamable('https://mcp.example.com/mcp', $client);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Expected a JSON-RPC request with an ID.');
+        $transport->request('not json');
+    }
+
+    public function testBufferedSseResponseDoesNotNegotiateTheProtocolVersion(): void
+    {
+        $captured = [];
+        $client = $this->createCapturingClient([
+            $this->createResponse(
+                body: "data: {\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2024-11-05\"}}\n\n",
+                headers: ['Content-Type' => 'text/event-stream'],
+            ),
+            $this->createResponse(body: '{"jsonrpc":"2.0","id":2,"result":{}}', headers: ['Content-Type' => 'application/json']),
+        ], $captured);
+
+        // As with a JSON answer, the version is left to the caller on the buffered path.
+        $transport = new HttpStreamable('https://mcp.example.com/mcp', $client);
+        $transport->request('{"jsonrpc":"2.0","id":1,"method":"initialize"}');
+        $transport->request('{"jsonrpc":"2.0","id":2,"method":"tools/list"}');
+
+        $this->assertSame('', $captured[1]->getHeaderLine('MCP-Protocol-Version'));
     }
 
     public function testRequestThrowsOnUnexpectedContentType(): void
@@ -239,6 +377,60 @@ class HttpStreamableTest extends TestCase
         $result = $transport->request('{}');
 
         $this->assertSame('{"jsonrpc":"2.0","id":1,"result":{}}', $result);
+    }
+
+    // -----------------------------------------------------------------------
+    // PSR-18 client failures
+    // -----------------------------------------------------------------------
+
+    public static function clientCalls(): iterable
+    {
+        yield 'request' => [static fn (HttpStreamable $transport) => $transport->request('{"jsonrpc":"2.0","id":1,"method":"initialize"}')];
+        yield 'notify' => [static fn (HttpStreamable $transport) => $transport->notify('{"jsonrpc":"2.0","method":"notifications/initialized"}')];
+    }
+
+    #[DataProvider('clientCalls')]
+    public function testClientFailureIsWrapped(Closure $call): void
+    {
+        $failure = $this->createClientFailure();
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willThrowException($failure);
+
+        try {
+            $call(new HttpStreamable('https://user:secret@mcp.example.com/mcp', $client));
+            $this->fail('A client failure must surface.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('MCP transport failure.', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public function testClientFailureOnCloseIsWrappedAndDropsTheSession(): void
+    {
+        $failure = $this->createClientFailure();
+        $responses = [
+            $this->createResponse(
+                body: '{"jsonrpc":"2.0","id":1,"result":{}}',
+                headers: ['Content-Type' => 'application/json', 'Mcp-Session-Id' => 'sess'],
+            ),
+        ];
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturnCallback(
+            static function () use (&$responses, $failure): ResponseInterface {
+                return array_shift($responses) ?? throw $failure;
+            },
+        );
+        $transport = new HttpStreamable('https://mcp.example.com/mcp', $client);
+        $transport->request('{}');
+
+        try {
+            $transport->close();
+            $this->fail('A client failure must surface.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('MCP transport failure.', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+            $this->assertNull($transport->getSessionId());
+        }
     }
 
     // -----------------------------------------------------------------------
