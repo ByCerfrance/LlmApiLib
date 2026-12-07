@@ -12,7 +12,7 @@ use Override;
 use RuntimeException;
 use WeakMap;
 
-/** Shared image policy and per-instance cache for immutable contents. */
+/** Shared image policy and per-instance cache for immutable contents; local files are never cached. */
 abstract class AbstractImageNormalizer implements ImageNormalizerInterface
 {
     /** @var WeakMap<ImageAsset|ImageContent|ImageUrlContent, ImageAsset|ImageContent|ImageUrlContent> */
@@ -28,10 +28,10 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
      * @throws InvalidArgumentException When dimensions, quality or output format are invalid.
      */
     public function __construct(
-        protected readonly ?int $maxWidth = null,
-        protected readonly ?int $maxHeight = null,
+        private readonly ?int $maxWidth = null,
+        private readonly ?int $maxHeight = null,
         protected readonly ?int $quality = null,
-        protected readonly ?string $format = null,
+        private readonly ?string $format = null,
     ) {
         if (($maxWidth !== null && $maxWidth < 1) || ($maxHeight !== null && $maxHeight < 1)) {
             throw new InvalidArgumentException('Maximum image dimensions must be positive.');
@@ -122,7 +122,12 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
      */
     private function remember(ImageAsset|ImageContent|ImageUrlContent $image, ImageAsset|ImageContent|ImageUrlContent $result): ImageAsset|ImageContent|ImageUrlContent
     {
-        $this->results[$image] = $result;
+        $asset = $image instanceof ImageContent ? $image->getImage() : $image;
+
+        // A local file is read again on each call: its contents may have changed since the last one.
+        if (!$asset instanceof ImageAsset || $asset->getLocalPath() === null) {
+            $this->results[$image] = $result;
+        }
         $this->normalized[$result] = true;
 
         return $result;
@@ -130,7 +135,17 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
 
     abstract protected function getExtensionName(): string;
 
-    /** @throws RuntimeException When decoding, resizing or encoding fails. */
+    /**
+     * Decode, orient, resize and encode one static image.
+     *
+     * @param string $bytes Source image bytes, as stored: the orientation is not applied yet.
+     * @param int $width Output width in pixels, after the orientation is applied.
+     * @param int $height Output height in pixels, after the orientation is applied.
+     * @param string $format Output format: jpeg, png or webp.
+     * @param int $orientation Raw EXIF orientation of the source, from 1 to 8, as read by ImageOrientation; 1 needs no change.
+     * @return string Encoded image bytes, with the orientation applied to the pixels.
+     * @throws RuntimeException When decoding, resizing or encoding fails.
+     */
     abstract protected function encode(string $bytes, int $width, int $height, string $format, int $orientation): string;
 
     private function getBytes(ImageAsset|ImageUrlContent $image): ?string

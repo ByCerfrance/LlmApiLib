@@ -373,12 +373,12 @@ application-specific representation. Remote URLs are returned unchanged without 
 Invalid data, unsupported formats such as GIF, and animated PNG/WebP cause a
 `RuntimeException`; animations are never silently reduced to one frame.
 
-Repeated normalization of the same input object reuses its result. The same normalizer
-instance also recognizes its own output objects and avoids recompressing them. This uses
-weak object keys, not a global cache. Reconstructing an image object or using another
-normalizer instance may encode again; lossy image processing is not byte-idempotent across
-serialization or instances. Cached local-file inputs represent the first processed snapshot;
-create a new image content object to process a changed file.
+Repeated normalization of the same inline input object (bytes, base64 or data URL) reuses its
+result. The same normalizer instance also recognizes its own output objects and avoids
+recompressing them. This uses weak object keys, not a global cache. Reconstructing an image
+object or using another normalizer instance may encode again; lossy image processing is not
+byte-idempotent across serialization or instances. Local-file inputs are never cached: the
+file is read and processed again on each call, so a changed file gives a new result.
 
 Runnable offline example: `php examples/image-normalization.php`
 ([script](../examples/image-normalization.php)). It accepts an optional image path and a backend

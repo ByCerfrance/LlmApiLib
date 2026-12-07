@@ -57,12 +57,12 @@ class ImageNormalizerTest extends TestCase
         return pack('N', strlen($data)) . $type . $data . pack('N', crc32($type . $data));
     }
 
-    private static function png(): string
+    private static function png(int $width = 40, int $height = 20): string
     {
-        $pixels = str_repeat("\0" . str_repeat("\xff\0\0\x80", 40), 20);
+        $pixels = str_repeat("\0" . str_repeat("\xff\0\0\x80", $width), $height);
 
         return "\x89PNG\r\n\x1a\n"
-            . self::chunk('IHDR', pack('NNCCCCC', 40, 20, 8, 6, 0, 0, 0))
+            . self::chunk('IHDR', pack('NNCCCCC', $width, $height, 8, 6, 0, 0, 0))
             . self::chunk('IDAT', gzcompress($pixels)) . self::chunk('IEND', '');
     }
 
@@ -126,6 +126,31 @@ class ImageNormalizerTest extends TestCase
             self::assertSame([10, 5], array_slice(getimagesizefromstring($output->getImage()->getBytes()), 0, 2));
             self::assertNull($output->getImage()->getLocalPath());
             self::assertSame(self::png(), file_get_contents($path));
+        } finally {
+            unlink($path);
+        }
+    }
+
+    #[DataProvider('backends')]
+    public function testLocalFileIsReadAgainAfterItChanged(string $class): void
+    {
+        $this->requireBackend($class);
+        $normalizer = new $class(maxWidth: 10);
+        $path = tempnam(sys_get_temp_dir(), 'llm-normalization-');
+        $size = static fn (ImageAsset $asset): array => array_slice(getimagesizefromstring($asset->getBytes()), 0, 2);
+
+        try {
+            file_put_contents($path, self::png());
+            $asset = ImageAsset::fromLocalFile($path, 'image/png');
+            $content = new ImageContent($asset);
+            self::assertSame([10, 5], $size($normalizer->normalize($asset)));
+            self::assertSame([10, 5], $size($normalizer->normalize($content)->getImage()));
+            file_put_contents($path, self::png(40, 80));
+            self::assertSame([10, 20], $size($normalizer->normalize($asset)));
+            $output = $normalizer->normalize($content);
+            self::assertSame([10, 20], $size($output->getImage()));
+            // The output is inline data: the normalizer still recognizes it as already processed.
+            self::assertSame($output, $normalizer->normalize($output));
         } finally {
             unlink($path);
         }

@@ -7,11 +7,19 @@ namespace ByCerfrance\LlmApiLib\Image;
 use InvalidArgumentException;
 use RuntimeException;
 
-readonly class ImageAsset
+final readonly class ImageAsset
 {
-    /** Create inline image data without interpreting the bytes or fetching a URL. */
+    /**
+     * Create inline image data without interpreting the bytes or fetching a URL.
+     *
+     * @throws InvalidArgumentException For empty data or an invalid image MIME type.
+     */
     public static function fromBytes(string $bytes, string $mimeType): self
     {
+        if ($bytes === '') {
+            throw new InvalidArgumentException('Expected non-empty image data.');
+        }
+
         return new self($mimeType, base64_encode($bytes));
     }
 
@@ -24,7 +32,8 @@ readonly class ImageAsset
      */
     public static function fromLocalFile(string $path, string $mimeType): self
     {
-        $local = realpath($path);
+        // realpath() throws a ValueError for a path holding a NUL byte.
+        $local = str_contains($path, "\0") ? false : realpath($path);
 
         if ($local === false || !is_file($local) || !is_readable($local)) {
             throw new RuntimeException('Expected a readable local image file.');
@@ -34,23 +43,33 @@ readonly class ImageAsset
     }
 
     /**
-     * Keep inline base64 image data as supplied.
+     * Keep inline base64 image data in its canonical form: line breaks and spaces are removed, padding is restored.
      *
-     * @throws InvalidArgumentException For empty or invalid base64 data, or a non-image MIME type.
+     * @throws InvalidArgumentException For invalid base64 data, data that decodes to nothing, or an invalid image MIME type.
      */
     public static function fromBase64(string $base64, string $mimeType): self
     {
-        return new self($mimeType, $base64);
+        $bytes = base64_decode(str_replace([' ', "\t", "\r", "\n"], '', $base64), true);
+
+        if ($bytes === false || $bytes === '') {
+            throw new InvalidArgumentException('Expected non-empty, valid base64 image data.');
+        }
+
+        return new self($mimeType, base64_encode($bytes));
     }
 
     /**
-     * Reference an image by URL; the URL is never fetched.
+     * Reference an image by URL; the URL is never fetched and its scheme is not checked.
      *
      * @param string|null $mimeType Image MIME type, or null when unknown.
-     * @throws InvalidArgumentException For an empty URL or a non-image MIME type.
+     * @throws InvalidArgumentException For an empty URL, a URL holding whitespace or control characters, or an invalid image MIME type.
      */
     public static function fromUrl(string $url, ?string $mimeType = null): self
     {
+        if ($url === '' || preg_match('/[\x00-\x20\x7f]/', $url) === 1) {
+            throw new InvalidArgumentException('Expected a non-empty image URL without whitespace or control characters.');
+        }
+
         return new self($mimeType, url: $url);
     }
 
@@ -60,12 +79,9 @@ readonly class ImageAsset
         private ?string $url = null,
         private ?string $localPath = null,
     ) {
-        // The named constructors pass exactly one source, and fromLocalFile() has already resolved its path.
-        if (($mimeType !== null && !str_starts_with($mimeType, 'image/'))
-            || ($base64 !== null && ($base64 === '' || base64_decode($base64, true) === false))
-            || ($localPath !== null && !preg_match('~^image/[a-zA-Z0-9][a-zA-Z0-9.+-]*$~D', $mimeType ?? ''))
-            || $url === '') {
-            throw new InvalidArgumentException('An image requires valid base64 data, an absolute local file path with an image MIME type, or a URL.');
+        // The named constructors pass exactly one source, which they have already checked.
+        if ($mimeType !== null && preg_match('~^image/[a-zA-Z0-9][a-zA-Z0-9.+-]*$~D', $mimeType) !== 1) {
+            throw new InvalidArgumentException('Expected an image MIME type such as "image/png", without parameters.');
         }
     }
 
@@ -87,7 +103,10 @@ readonly class ImageAsset
         return $this->localPath;
     }
 
-    /** @throws RuntimeException When a local file is missing, unreadable or empty at read time. */
+    /**
+     * @return string|null Non-empty image bytes, or null for a URL.
+     * @throws RuntimeException When a local file is missing, unreadable or empty at read time.
+     */
     public function getBytes(): ?string
     {
         if ($this->localPath !== null) {
@@ -108,7 +127,10 @@ readonly class ImageAsset
         return $this->base64 === null ? null : base64_decode($this->base64, true);
     }
 
-    /** @throws RuntimeException When a local file is missing, unreadable or empty at read time. */
+    /**
+     * @return string|null Canonical base64 data (no whitespace, padded), or null for a URL.
+     * @throws RuntimeException When a local file is missing, unreadable or empty at read time.
+     */
     public function getBase64(): ?string
     {
         return $this->localPath === null ? $this->base64 : base64_encode($this->getBytes());

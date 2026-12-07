@@ -36,6 +36,7 @@ class ProviderImageRequestTest extends TestCase
     {
         yield 'empty prompt' => ['', '1:1'];
         yield 'malformed aspect ratio' => ['Draw', 'wide'];
+        yield 'aspect ratio with a line break' => ['Draw', "16:9\n"];
     }
 
     #[DataProvider('invalidRequests')]

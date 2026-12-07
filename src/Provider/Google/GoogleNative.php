@@ -274,9 +274,15 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                         $visible[] = new ImageContent($image);
                     }
                 } elseif (isset($part->fileData)) {
+                    $mimeType = $part->fileData->mimeType ?? null;
+
+                    // An image type that ImageAsset refuses, such as one with parameters, is unknown rather than a failed turn.
+                    if (is_string($mimeType) && str_starts_with($mimeType, 'image/') && preg_match('~^image/[a-zA-Z0-9][a-zA-Z0-9.+-]*$~D', $mimeType) !== 1) {
+                        $mimeType = null;
+                    }
                     $visible[] = new ImageContent(ImageAsset::fromUrl(
                         $part->fileData->fileUri ?? throw new InvalidArgumentException('Missing native file URI.'),
-                        $part->fileData->mimeType,
+                        $mimeType,
                     ));
                 } elseif (isset($part->functionCall)) {
                     $call = $part->functionCall;
@@ -509,7 +515,8 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 providerReason: $blocked
             );
         }
-        $candidate = is_array($candidates) && count($candidates) === 1 ? $candidates[0] : null;
+        // A JSON object decodes to an array without key 0: it is left to the response parsing, which rejects it.
+        $candidate = is_array($candidates) && count($candidates) === 1 ? ($candidates[0] ?? null) : null;
         $native = is_array($candidate) ? ($candidate['finishReason'] ?? null) : null;
 
         if (!is_string($native) || in_array($native, ['STOP', 'CONTINUATION'], true)

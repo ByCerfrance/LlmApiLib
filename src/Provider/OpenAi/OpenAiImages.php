@@ -118,6 +118,7 @@ readonly class OpenAiImages implements ImageProviderInterface
         $endpoint = $editing ? 'edits' : 'generations';
         $response = $this->transport->post($this->id, 'https://api.openai.com/v1/images/' . $endpoint, $body, ['Authorization' => 'Bearer ' . $this->apiKey]);
         $data = $this->transport->decode($this->id, $response);
+        $requestId = $response->getHeaderLine('x-request-id') ?: null;
 
         try {
             $images = [];
@@ -134,27 +135,50 @@ readonly class OpenAiImages implements ImageProviderInterface
                 }
                 $images[] = ImageAsset::fromBase64($image['b64_json'] ?? throw new InvalidArgumentException('Missing image data.'), 'image/' . $format);
             }
-            $usage = $data['usage'] ?? [];
 
-            if (!is_array($usage)) {
-                throw new InvalidArgumentException('Invalid image usage object.');
-            }
-
-            foreach (['input_tokens', 'output_tokens', 'total_tokens'] as $key) {
-                if (isset($usage[$key]) && (!is_int($usage[$key]) || $usage[$key] < 0)) {
-                    throw new InvalidArgumentException('Invalid image usage.');
-                }
-            }
-
-            return new ImageResult(
-                $images,
-                new TokenUsage($usage['input_tokens'] ?? null, $usage['output_tokens'] ?? null, $usage['total_tokens'] ?? null),
-                $this->id,
-                $request->getModel()->getName(),
-                $response->getHeaderLine('x-request-id') ?: null
-            );
+            return new ImageResult($images, $this->usage($data), $this->id, $request->getModel()->getName(), $requestId);
         } catch (Throwable $failure) {
-            throw new ProviderException('Invalid image response.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, providerId: $this->id);
+            // The generation may have been billed: keep what identifies and measures it.
+            throw new ProviderException(
+                'Invalid image response.',
+                previous: $failure,
+                kind: FailureKind::INVALID_RESPONSE,
+                requestId: $requestId,
+                providerId: $this->id,
+                reportedUsage: $this->reportedUsage($data)
+            );
+        }
+    }
+
+    /**
+     * @param array<mixed> $data
+     *
+     * @throws InvalidArgumentException On an invalid usage object.
+     */
+    private function usage(array $data): TokenUsage
+    {
+        $usage = $data['usage'] ?? [];
+
+        if (!is_array($usage)) {
+            throw new InvalidArgumentException('Invalid image usage object.');
+        }
+
+        foreach (['input_tokens', 'output_tokens', 'total_tokens'] as $key) {
+            if (isset($usage[$key]) && (!is_int($usage[$key]) || $usage[$key] < 0)) {
+                throw new InvalidArgumentException('Invalid image usage.');
+            }
+        }
+
+        return new TokenUsage($usage['input_tokens'] ?? null, $usage['output_tokens'] ?? null, $usage['total_tokens'] ?? null);
+    }
+
+    /** @param array<mixed> $data */
+    private function reportedUsage(array $data): ?TokenUsage
+    {
+        try {
+            return isset($data['usage']) ? $this->usage($data) : null;
+        } catch (InvalidArgumentException) {
+            return null;
         }
     }
 

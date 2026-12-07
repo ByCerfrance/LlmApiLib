@@ -60,6 +60,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Cost;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
+use ErrorException;
 use InvalidArgumentException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -599,6 +600,9 @@ class GoogleNativeTest extends TestCase
     {
         yield 'inline image without MIME type' => [['inlineData' => ['data' => base64_encode('pixels')]]];
         yield 'inline image without data' => [['inlineData' => ['mimeType' => 'image/png']]];
+        yield 'inline image with MIME parameters' => [['inlineData' => ['mimeType' => 'image/png; charset=binary', 'data' => base64_encode('pixels')]]];
+        yield 'inline image with a non-image MIME type' => [['inlineData' => ['mimeType' => 'audio/wav', 'data' => base64_encode('pixels')]]];
+        yield 'inline image with blank data' => [['inlineData' => ['mimeType' => 'image/png', 'data' => "\n"]]];
     }
 
     /** @param array<string, mixed> $part */
@@ -648,6 +652,82 @@ class GoogleNativeTest extends TestCase
         }
     }
 
+    /** @return iterable<string, array{array<string, string>}> */
+    public static function fileImagesOfUnknownType(): iterable
+    {
+        yield 'no MIME type' => [['fileUri' => 'https://example.test/image.png']];
+        yield 'MIME parameters' => [['fileUri' => 'https://example.test/image.png', 'mimeType' => 'image/png; charset=binary']];
+        yield 'wildcard subtype' => [['fileUri' => 'https://example.test/image.png', 'mimeType' => 'image/*']];
+    }
+
+    /** @param array<string, string> $fileData */
+    #[DataProvider('fileImagesOfUnknownType')]
+    public function testChatKeepsAFileImageWhoseMimeTypeIsMissingOrUnusable(array $fileData): void
+    {
+        $requests = [];
+        $response = new Response(json_encode(['candidates' => [[
+            'content' => ['role' => 'model', 'parts' => [['fileData' => $fileData]]], 'finishReason' => 'STOP',
+        ]]], JSON_THROW_ON_ERROR));
+        $chat = new Chat(new GoogleNative('key', $this->client([$response], $requests)), new Model('model'));
+        $parts = iterator_to_array(self::strictly(static fn (): ChatResponse => $chat->chat('Draw'))->getResult()->getMessage()->getContent(), false);
+        $this->assertInstanceOf(ImageContent::class, $parts[0]);
+        $this->assertSame('https://example.test/image.png', $parts[0]->getImage()->getUrl());
+        $this->assertNull($parts[0]->getImage()->getMimeType());
+    }
+
+    public function testChatRejectsAFileThatIsNotAnImage(): void
+    {
+        $requests = [];
+        $response = new Response(json_encode(['candidates' => [[
+            'content' => ['role' => 'model', 'parts' => [['fileData' => ['fileUri' => 'https://example.test/clip.mp4', 'mimeType' => 'video/mp4']]]], 'finishReason' => 'STOP',
+        ]]], JSON_THROW_ON_ERROR));
+        $chat = new Chat(new GoogleNative('key', $this->client([$response], $requests)), new Model('model'));
+
+        try {
+            $chat->chat('Draw');
+            $this->fail('A file part that is not an image must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertInstanceOf(InvalidArgumentException::class, $failure->getPrevious());
+        }
+    }
+
+    /** @return iterable<string, array{mixed}> */
+    public static function malformedCandidates(): iterable
+    {
+        yield 'object with one key' => [['a' => ['finishReason' => 'STOP']]];
+        yield 'list starting at another index' => [[1 => ['finishReason' => 'SAFETY']]];
+        yield 'string' => ['none'];
+    }
+
+    #[DataProvider('malformedCandidates')]
+    public function testMalformedCandidatesAreAnInvalidResponseForChatAndImages(mixed $candidates): void
+    {
+        $body = json_encode(['candidates' => $candidates, 'usageMetadata' => ['totalTokenCount' => 12]], JSON_THROW_ON_ERROR);
+        $requests = [];
+        $provider = new GoogleNative('key', $this->client([
+            new Response($body, 200, ['x-request-id' => 'request-1']),
+            new Response($body, 200, ['x-request-id' => 'request-2']),
+        ], $requests));
+        $model = new Model('gemini-3.1-flash-image');
+
+        foreach ([
+            'request-1' => static fn (): object => $provider->complete(new ProviderChatRequest($model, new ChatRequest(new Conversation(['Draw'])))),
+            'request-2' => static fn (): object => $provider->generate(new ProviderImageRequest($model, new ImageRequest('Draw'))),
+        ] as $requestId => $call) {
+            try {
+                self::strictly($call);
+                $this->fail('Malformed candidates must fail.');
+            } catch (ProviderException $failure) {
+                $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+                $this->assertSame('Expected one native candidate.', $failure->getPrevious()?->getMessage());
+                $this->assertSame('GoogleNative', $failure->getProviderId());
+                $this->assertSame($requestId, $failure->getRequestId());
+                $this->assertSame(12, $failure->getReportedUsage()?->getTotalTokens());
+            }
+        }
+    }
+
     /** @return iterable<string, array{array<string, mixed>, FinishReason, string}> */
     public static function refusedChats(): iterable
     {
@@ -669,6 +749,24 @@ class GoogleNativeTest extends TestCase
             $this->assertSame(FailureKind::CONTENT_REFUSED, $failure->getKind());
             $this->assertSame($reason, $failure->getFinishReason());
             $this->assertSame($code, $failure->getProviderReason());
+        }
+    }
+
+    /**
+     * Run a call as under a framework error handler, where a PHP warning is an exception.
+     *
+     * @template T
+     * @param callable(): T $call
+     * @return T
+     */
+    private static function strictly(callable $call): mixed
+    {
+        set_error_handler(static fn (int $severity, string $message, string $file, int $line): never => throw new ErrorException($message, 0, $severity, $file, $line));
+
+        try {
+            return $call();
+        } finally {
+            restore_error_handler();
         }
     }
 

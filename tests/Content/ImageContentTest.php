@@ -31,6 +31,14 @@ class ImageContentTest extends TestCase
         );
     }
 
+    public function testLineBrokenBase64IsSerializedAsACanonicalDataUrl(): void
+    {
+        $bytes = random_bytes(96);
+        $content = new ImageContent(ImageAsset::fromBase64(chunk_split(base64_encode($bytes)), 'image/png'));
+
+        $this->assertSame('data:image/png;base64,' . base64_encode($bytes), $content->jsonSerialize()['image_url']['url']);
+    }
+
     public function testInlineDataAndUrlAreSerializedAsIs(): void
     {
         $this->assertSame(

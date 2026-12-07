@@ -255,6 +255,13 @@ class OpenAiImagesTest extends TestCase
         yield 'invalid base64' => ['{"data":[{"b64_json":"!!!"}]}'];
         yield 'url only' => ['{"data":[{"url":"https://example.test/image.png"}]}'];
         yield 'empty item' => ['{"data":[{}]}'];
+        yield 'blank base64' => ['{"data":[{"b64_json":"\\n"}]}'];
+        yield 'no data' => ['{"created":1}'];
+        yield 'data as an object' => ['{"data":{"a":{"b64_json":"Zmlyc3Q="}}}'];
+        yield 'scalar item' => ['{"data":["Zmlyc3Q="]}'];
+        yield 'unknown output format' => ['{"data":[{"b64_json":"Zmlyc3Q="}],"output_format":"gif"}'];
+        yield 'usage as a string' => ['{"data":[{"b64_json":"Zmlyc3Q="}],"usage":"none"}'];
+        yield 'negative usage' => ['{"data":[{"b64_json":"Zmlyc3Q="}],"usage":{"input_tokens":-1}}'];
     }
 
     #[DataProvider('malformedImageResponses')]
@@ -269,6 +276,65 @@ class OpenAiImagesTest extends TestCase
         } catch (ProviderException $failure) {
             $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
         }
+    }
+
+    public function testInvalidResponseKeepsTheRequestIdAndTheReportedUsage(): void
+    {
+        $requests = [];
+        $body = json_encode(['data' => [['url' => 'https://example.test/image.png']],
+            'usage' => ['input_tokens' => 10, 'output_tokens' => 4000, 'total_tokens' => 4010]], JSON_THROW_ON_ERROR);
+        $client = $this->client([new Response($body, 200, ['x-request-id' => 'req_123'])], $requests);
+        $collector = new UsageCollector();
+        $generator = new ImageUsage(new ImageGenerator(new OpenAiImages('key', $client), new Model('gpt-image-1.5')), $collector);
+
+        try {
+            $generator->generate('Draw');
+            $this->fail('A response without image data must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertSame('OpenAiImages', $failure->getProviderId());
+            $this->assertSame('req_123', $failure->getRequestId());
+            $this->assertSame(10, $failure->getReportedUsage()?->getPromptTokens());
+            $this->assertSame(4000, $failure->getReportedUsage()?->getCompletionTokens());
+            $this->assertSame(4010, $failure->getReportedUsage()?->getTotalTokens());
+        }
+        // The billed generation is recorded although no image could be returned.
+        $this->assertSame(1, $collector->snapshot()->recordCount);
+        $this->assertSame(4010, $collector->snapshot()->get('total', 'token')->getValue());
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function invalidResponsesWithoutUsableUsage(): iterable
+    {
+        yield 'no usage' => ['{"data":[]}'];
+        yield 'usage as a string' => ['{"data":[],"usage":"none"}'];
+        yield 'negative count' => ['{"data":[],"usage":{"input_tokens":-1,"total_tokens":5}}'];
+        yield 'fractional count' => ['{"data":[],"usage":{"total_tokens":1.5}}'];
+    }
+
+    #[DataProvider('invalidResponsesWithoutUsableUsage')]
+    public function testInvalidResponseDoesNotInventUsage(string $body): void
+    {
+        $requests = [];
+        $generator = new ImageGenerator(new OpenAiImages('key', $this->client([new Response($body)], $requests)), new Model('gpt-image-1.5'));
+
+        try {
+            $generator->generate('Draw');
+            $this->fail('A response without images must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertNull($failure->getRequestId());
+            $this->assertNull($failure->getReportedUsage());
+        }
+    }
+
+    public function testLineBrokenBase64InputIsSentAsACanonicalDataUrl(): void
+    {
+        $requests = [];
+        $bytes = random_bytes(96);
+        $generator = new ImageGenerator(new OpenAiImages('key', $this->client([$this->images()], $requests)), new Model('gpt-image-1.5'));
+        $generator->generate(new ImageRequest('Edit', images: [ImageAsset::fromBase64(chunk_split(base64_encode($bytes)), 'image/png')]));
+        $this->assertSame('data:image/png;base64,' . base64_encode($bytes), $requests[0]['body']['images'][0]['image_url']);
     }
 
     public function testComplexityIsSentToGenerations(): void
