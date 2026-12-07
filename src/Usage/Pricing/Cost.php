@@ -18,6 +18,6 @@ readonly class Cost
 
     public function toMeasurement(): Measurement
     {
-        return new Measurement('cost', $this->currency, $this->amount);
+        return new Measurement(Measurement::COST, $this->currency, $this->amount);
     }
 }

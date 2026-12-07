@@ -37,6 +37,7 @@ use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
 use ByCerfrance\LlmApiLib\Usage\Pricing\UnitPricing;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\UsageAccumulator;
+use ByCerfrance\LlmApiLib\Usage\UsageBoundary;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageComposite;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
@@ -55,6 +56,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(UsageSnapshot::class)]
 #[CoversClass(UsageTotal::class)]
 #[CoversClass(UsageCollector::class)]
+#[UsesClass(UsageBoundary::class)]
 #[CoversClass(Pricing::class)]
 #[CoversClass(UnitPricing::class)]
 #[CoversClass(Cost::class)]
@@ -294,6 +296,23 @@ class AccountingTest extends TestCase
         }
     }
 
+    public function testStandardMeasurementsAreNamedByConstants(): void
+    {
+        $measurements = [];
+
+        foreach (UsageRecord::fromTokens('id', new TokenUsage(4, 3, 7, 1))->getMeasurements() as $measurement) {
+            $measurements[$measurement->name] = [$measurement->unit, $measurement->value];
+        }
+        $this->assertSame([
+            'input' => ['token', 4], 'output' => ['token', 3], 'total' => ['token', 7], 'cached_input' => ['token', 1],
+        ], $measurements);
+        $this->assertSame(
+            ['input', 'output', 'total', 'cached_input', 'cost', 'token', 'image'],
+            [Measurement::INPUT, Measurement::OUTPUT, Measurement::TOTAL, Measurement::CACHED_INPUT, Measurement::COST, Measurement::UNIT_TOKEN, Measurement::UNIT_IMAGE],
+        );
+        $this->assertSame(['provider', 'chat', 'image'], array_column(UsageBoundary::cases(), 'value'));
+    }
+
     public function testAccountingBoundariesCannotBeMixed(): void
     {
         $collector = new UsageCollector();
@@ -302,24 +321,23 @@ class AccountingTest extends TestCase
         $collector->add(UsageRecord::fromTokens('attempt', new TokenUsage()));
     }
 
-    #[TestWith([true, 'chat', 'provider'])]
-    #[TestWith([false, 'chat', 'provider'])]
-    #[TestWith([true, 'provider', 'chat'])]
-    #[TestWith([false, 'provider', 'chat'])]
-    public function testImageRecordsShareEitherChatBoundaryButCannotMaskAConflict(bool $retainDetails, string $chatBoundary, string $conflict): void
+    #[TestWith([true, UsageBoundary::CHAT, UsageBoundary::PROVIDER])]
+    #[TestWith([false, UsageBoundary::CHAT, UsageBoundary::PROVIDER])]
+    #[TestWith([true, UsageBoundary::PROVIDER, UsageBoundary::CHAT])]
+    #[TestWith([false, UsageBoundary::PROVIDER, UsageBoundary::CHAT])]
+    public function testImageRecordsShareEitherChatBoundaryButCannotMaskAConflict(bool $retainDetails, UsageBoundary $chatBoundary, UsageBoundary $conflict): void
     {
         $collector = new UsageCollector(retainDetails: $retainDetails);
         $imageUsage = [new Measurement('total', 'token', 5), new Measurement('output', 'image', 1)];
-        $collector->add(new UsageRecord('first-image', $imageUsage), 'image');
+        $collector->add(new UsageRecord('first-image', $imageUsage), UsageBoundary::IMAGE);
         $collector->add(UsageRecord::fromTokens('chat-call', new TokenUsage(10, 5, 15)), $chatBoundary);
-        $collector->add(new UsageRecord('second-image', $imageUsage), 'image');
+        $collector->add(new UsageRecord('second-image', $imageUsage), UsageBoundary::IMAGE);
 
         try {
             $collector->add(UsageRecord::fromTokens('overlap', new TokenUsage(10, 5, 15)), $conflict);
             $this->fail('Expected overlapping chat accounting to be rejected.');
         } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString($chatBoundary, $exception->getMessage());
-            $this->assertStringContainsString($conflict, $exception->getMessage());
+            $this->assertSame(sprintf('Cannot mix "%s" and "%s" accounting in one collector.', $chatBoundary->value, $conflict->value), $exception->getMessage());
         }
 
         $snapshot = $collector->snapshot();

@@ -52,6 +52,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Usage\Measurement;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\UsageAccumulator;
+use ByCerfrance\LlmApiLib\Usage\UsageBoundary;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
 use ByCerfrance\LlmApiLib\Usage\UsageSnapshot;
@@ -106,6 +107,7 @@ use RuntimeException;
 #[UsesClass(Measurement::class)]
 #[UsesClass(UsageAccumulator::class)]
 #[UsesClass(UsageCollector::class)]
+#[UsesClass(UsageBoundary::class)]
 #[UsesClass(UsageRecord::class)]
 #[UsesClass(UsageSnapshot::class)]
 #[UsesClass(UsageTotal::class)]

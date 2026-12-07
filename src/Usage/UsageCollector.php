@@ -16,7 +16,7 @@ class UsageCollector
     /** @var array<string, UsageRecord> Distinct records by identity. */
     private array $records = [];
     private UsageAccumulator $compact;
-    /** @var array<string, string> Distinct accounting boundaries of accepted records. */
+    /** @var array<string, UsageBoundary> Distinct accounting boundaries of accepted records. */
     private array $boundaries = [];
     /** @var WeakMap<ChatResultInterface, bool> */
     private WeakMap $seenTurns;
@@ -27,17 +27,16 @@ class UsageCollector
         $this->seenTurns = new WeakMap();
     }
 
-    public function add(UsageRecord $record, string $boundary = 'provider'): void
+    public function add(UsageRecord $record, UsageBoundary $boundary = UsageBoundary::PROVIDER): void
     {
         $compatible = match ($boundary) {
-            'image' => ['image', 'chat', 'provider'],
-            'chat', 'provider' => [$boundary, 'image'],
-            default => [$boundary],
+            UsageBoundary::IMAGE => [UsageBoundary::IMAGE, UsageBoundary::CHAT, UsageBoundary::PROVIDER],
+            UsageBoundary::CHAT, UsageBoundary::PROVIDER => [$boundary, UsageBoundary::IMAGE],
         };
 
         foreach ($this->boundaries as $existing) {
             if (!in_array($existing, $compatible, true)) {
-                throw new InvalidArgumentException(sprintf('Cannot mix "%s" and "%s" accounting in one collector.', $existing, $boundary));
+                throw new InvalidArgumentException(sprintf('Cannot mix "%s" and "%s" accounting in one collector.', $existing->value, $boundary->value));
             }
         }
 
@@ -52,7 +51,7 @@ class UsageCollector
         } else {
             $this->compact->add($record);
         }
-        $this->boundaries[$boundary] = $boundary;
+        $this->boundaries[$boundary->value] = $boundary;
     }
 
     public function addTurn(ChatResultInterface $turn): void
@@ -60,7 +59,7 @@ class UsageCollector
         if (isset($this->seenTurns[$turn])) {
             return;
         }
-        $this->add(UsageRecord::fromTokens(bin2hex(random_bytes(16)), $turn->getUsage(), $turn->getProviderId(), $turn->getModelName()), 'chat');
+        $this->add(UsageRecord::fromTokens(bin2hex(random_bytes(16)), $turn->getUsage(), $turn->getProviderId(), $turn->getModelName()), UsageBoundary::CHAT);
         $this->seenTurns[$turn] = true;
     }
 

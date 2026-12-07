@@ -71,6 +71,7 @@ use ByCerfrance\LlmApiLib\Usage\Pricing\Cost;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\UsageAccumulator;
+use ByCerfrance\LlmApiLib\Usage\UsageBoundary;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageComposite;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
@@ -148,6 +149,7 @@ use RuntimeException;
 #[UsesClass(Measurement::class)]
 #[UsesClass(UsageRecord::class)]
 #[UsesClass(UsageCollector::class)]
+#[UsesClass(UsageBoundary::class)]
 #[UsesClass(UsageAccumulator::class)]
 #[UsesClass(UsageComposite::class)]
 #[UsesClass(UsageSnapshot::class)]

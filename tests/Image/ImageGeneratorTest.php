@@ -27,6 +27,7 @@ use ByCerfrance\LlmApiLib\Usage\Measurement;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\TokenUsageInterface;
 use ByCerfrance\LlmApiLib\Usage\UsageAccumulator;
+use ByCerfrance\LlmApiLib\Usage\UsageBoundary;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageComposite;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
@@ -58,6 +59,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(UsageAccumulator::class)]
 #[UsesClass(UsageCollector::class)]
+#[UsesClass(UsageBoundary::class)]
 #[UsesClass(UsageComposite::class)]
 #[UsesClass(UsageRecord::class)]
 #[UsesClass(UsageSnapshot::class)]
