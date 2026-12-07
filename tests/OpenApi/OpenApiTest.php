@@ -22,6 +22,7 @@ use InvalidArgumentException;
 use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientExceptionInterface;
@@ -32,6 +33,7 @@ use Psr\Http\Message\StreamInterface;
 use ReflectionMethod;
 use RuntimeException;
 use SensitiveParameter;
+use Throwable;
 
 #[CoversClass(OpenApi::class)]
 #[CoversClass(AbstractLazyToolCollection::class)]
@@ -154,6 +156,65 @@ class OpenApiTest extends TestCase
         $this->assertSame('List all pets', $listPets->getDescription());
         $this->assertSame('GET', $listPets->getMethod());
         $this->assertSame('/pets', $listPets->getPath());
+    }
+
+    public static function provideMalformedOperations(): iterable
+    {
+        $json = static fn (array $schema): array => ['requestBody' => ['content' => ['application/json' => ['schema' => $schema]]]];
+
+        yield 'integer operationId' => [['operationId' => 42]];
+        yield 'list operationId' => [['operationId' => ['op']]];
+        yield 'list summary' => [['summary' => ['Text']]];
+        yield 'integer description' => [['description' => 3]];
+        yield 'string parameters' => [['parameters' => 'limit']];
+        yield 'parameter without name' => [['parameters' => [['in' => 'query']]]];
+        yield 'parameter without location' => [['parameters' => [['name' => 'limit']]]];
+        yield 'integer parameter name' => [['parameters' => [['in' => 'header', 'name' => 3]]]];
+        yield 'list parameter location' => [['parameters' => [['in' => ['query'], 'name' => 'limit']]]];
+        yield 'list parameter description' => [['parameters' => [['in' => 'query', 'name' => 'limit', 'description' => ['Text']]]]];
+        yield 'unresolved parameter' => [['parameters' => [['$ref' => '#/components/parameters/limit']]]];
+        yield 'unresolved parameter schema' => [['parameters' => [['in' => 'query', 'name' => 'limit', 'schema' => ['$ref' => '#/components/schemas/limit']]]]];
+        yield 'unresolved body schema' => [$json(['$ref' => '#/components/schemas/pet'])];
+        yield 'string body properties' => [$json(['type' => 'object', 'properties' => 'name'])];
+        yield 'string body required' => [$json(['type' => 'object', 'properties' => ['name' => ['type' => 'string']], 'required' => 'name'])];
+        yield 'string path parameters' => [[], ['parameters' => 'limit']];
+    }
+
+    #[DataProvider('provideMalformedOperations')]
+    public function testMalformedOperationIsReportedByEveryAccess(array $operation, array $pathItem = []): void
+    {
+        $spec = $this->createSpec(['/pets' => $pathItem + [
+            'post' => $operation + ['operationId' => 'createPet', 'responses' => ['201' => ['description' => 'created']]],
+        ]]);
+
+        foreach ([
+            static fn (OpenApi $openApi): mixed => $openApi->count(),
+            static fn (OpenApi $openApi): mixed => $openApi->has('createPet'),
+            static fn (OpenApi $openApi): mixed => $openApi->execute(new ToolCall('call_1', 'createPet', [])),
+        ] as $access) {
+            $failure = null;
+
+            try {
+                $access(new OpenApi(spec: $spec, client: $this->createStub(ClientInterface::class)));
+            } catch (Throwable $caught) {
+                $failure = $caught;
+            }
+
+            $this->assertInstanceOf(RuntimeException::class, $failure);
+            $this->assertSame('OpenAPI operation "POST /pets" has an invalid definition.', $failure->getMessage());
+        }
+    }
+
+    #[TestWith([3])]
+    #[TestWith([['https://api.example.com']])]
+    public function testMalformedServerUrlIsAnInvalidBaseUrl(mixed $url): void
+    {
+        $spec = new OpenApiSpec(['openapi' => '3.0.0', 'servers' => [['url' => $url]], 'paths' => []]);
+        $openApi = new OpenApi(spec: $spec, client: $this->createStub(ClientInterface::class));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('OpenAPI base URL must be an absolute http(s) URL without query or fragment; pass baseUrl.');
+        $openApi->count();
     }
 
     public function testSkipsOperationsWithoutOperationId(): void

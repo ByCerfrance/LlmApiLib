@@ -167,6 +167,77 @@ class ProviderExceptionTest extends TestCase
         ))->getMessage());
     }
 
+    /** @return iterable<string, array{array<mixed>, FailureKind, bool, string|null, FinishReason|null}> */
+    public static function errorObjectProvider(): iterable
+    {
+        yield 'rate limit' => [['error' => ['message' => 'private text', 'type' => 'server_error', 'code' => 'rate_limit_exceeded']], FailureKind::RATE_LIMIT, true, 'rate_limit_exceeded', null];
+        yield 'rate limit status name' => [['error' => ['code' => 429, 'status' => 'RESOURCE_EXHAUSTED']], FailureKind::RATE_LIMIT, true, 'RESOURCE_EXHAUSTED', null];
+        yield 'overload' => [['error' => ['type' => 'overloaded_error', 'message' => 'private text']], FailureKind::UNAVAILABLE, true, 'overloaded_error', null];
+        yield 'server error' => [['error' => ['type' => 'server_error', 'code' => null]], FailureKind::UNAVAILABLE, true, 'server_error', null];
+        yield 'moderation code' => [['error' => ['type' => 'invalid_request_error', 'code' => 'content_policy_violation']], FailureKind::CONTENT_REFUSED, false, 'content_policy_violation', FinishReason::CONTENT_FILTER];
+        yield 'moderation code with a server error type' => [['error' => ['type' => 'server_error', 'code' => 'moderation_blocked']], FailureKind::CONTENT_REFUSED, false, 'moderation_blocked', FinishReason::CONTENT_FILTER];
+        yield 'numeric status as code' => [['error' => ['code' => 502, 'message' => 'private text']], FailureKind::UNAVAILABLE, true, null, null];
+        yield 'numeric status as string code' => [['error' => ['code' => '429']], FailureKind::RATE_LIMIT, true, '429', null];
+        yield 'numeric client status as code' => [['error' => ['code' => 404]], FailureKind::INVALID_REQUEST, false, null, null];
+        yield 'number that is not a status' => [['error' => ['code' => '1500']], FailureKind::UNKNOWN, false, '1500', null];
+        yield 'invalid request type' => [['error' => ['type' => 'invalid_request_error', 'code' => 'invalid_type']], FailureKind::INVALID_REQUEST, false, 'invalid_type', null];
+        yield 'root error fields' => [['object' => 'error', 'type' => 'service_unavailable', 'code' => '3505'], FailureKind::UNAVAILABLE, true, 'service_unavailable', null];
+        yield 'unknown code' => [['error' => ['message' => 'private text', 'code' => 'something_else']], FailureKind::UNKNOWN, false, 'something_else', null];
+        yield 'no code' => [['error' => ['message' => 'private text']], FailureKind::UNKNOWN, false, null, null];
+        yield 'error that is not an object' => [['error' => 'private text'], FailureKind::UNKNOWN, false, null, null];
+        yield 'no error' => [[], FailureKind::UNKNOWN, false, null, null];
+    }
+
+    /** @param array<mixed> $data */
+    #[DataProvider('errorObjectProvider')]
+    public function testFromErrorObjectClassifiesTheErrorByItsCode(array $data, FailureKind $kind, bool $transient, ?string $reason, ?FinishReason $finishReason): void
+    {
+        $exception = ProviderException::fromErrorObject('provider', $data);
+
+        self::assertSame($kind, $exception->getKind());
+        self::assertSame($transient, $exception->isTransient());
+        self::assertSame($reason, $exception->getProviderReason());
+        self::assertSame($finishReason, $exception->getFinishReason());
+        self::assertSame(sprintf('Provider "provider" reported an error%s.', $reason === null ? '' : ' (' . $reason . ')'), $exception->getMessage());
+        // The HTTP status was a success: the exception claims no other one, and keeps no free text.
+        self::assertSame(0, $exception->getCode());
+        self::assertNull($exception->getPrevious());
+        self::assertNull($exception->getRetryAfterMs());
+        self::assertNull($exception->getRequestId());
+        self::assertNull($exception->getProviderParameter());
+        self::assertNull($exception->getReportedUsage());
+        self::assertSame('provider', $exception->getProviderId());
+    }
+
+    public function testFromErrorObjectKeepsTheParameterUsageAndRequestId(): void
+    {
+        $exception = ProviderException::fromErrorObject('provider', [
+            'error' => ['message' => 'secret prompt', 'type' => 'invalid_request_error', 'param' => 'messages[2].content', 'code' => 'invalid_type'],
+            'usage' => ['prompt_tokens' => 4, 'completion_tokens' => 1, 'total_tokens' => 5, 'prompt_tokens_details' => ['cached_tokens' => 2]],
+        ], 'req-7');
+
+        self::assertSame(FailureKind::INVALID_REQUEST, $exception->getKind());
+        self::assertSame('invalid_type', $exception->getProviderReason());
+        self::assertSame('messages[2].content', $exception->getProviderParameter());
+        self::assertSame('req-7', $exception->getRequestId());
+        self::assertSame(4, $exception->getReportedUsage()?->getPromptTokens());
+        self::assertSame(1, $exception->getReportedUsage()?->getCompletionTokens());
+        self::assertSame(5, $exception->getReportedUsage()?->getTotalTokens());
+        self::assertSame(2, $exception->getReportedUsage()?->getCachedTokens());
+        self::assertSame('Provider "provider" reported an error (invalid_type).', $exception->getMessage());
+        self::assertStringNotContainsString('secret', $exception->getMessage());
+    }
+
+    public function testFromErrorObjectDiscardsAnUnsafeParameterAndCode(): void
+    {
+        $exception = ProviderException::fromErrorObject('provider', ['error' => ['code' => 'secret prompt text', 'param' => 'secret prompt text']]);
+
+        self::assertSame(FailureKind::UNKNOWN, $exception->getKind());
+        self::assertNull($exception->getProviderReason());
+        self::assertNull($exception->getProviderParameter());
+        self::assertSame('Provider "provider" reported an error.', $exception->getMessage());
+    }
+
     public function testInvalidRetryAfterIsIgnored(): void
     {
         self::assertNull(ProviderException::fromHttpStatus('provider', 503, 'later')->getRetryAfterMs());

@@ -52,6 +52,8 @@ Initialization negotiates the protocol and discovers tools. It also happens lazi
 
 Providers only accept tool names made of letters, digits, `_` and `-`, so each tool is exposed with any other character replaced by `_` and its name truncated to 64 characters (`files.read` becomes `files_read`), while the server is still called with the original name; discovery fails if two tools end up with the same exposed name.
 
+Discovery also fails with a `RuntimeException` when the server answers with a malformed definition: a tool without a string name, a description that is not a string or an input schema that is not an object (`MCP server returned an invalid tool definition.`), or capabilities or server information that are not objects (`MCP server returned an invalid initialize result.`). A missing description, schema, capabilities or server information is accepted.
+
 Expected output depends on your server: a tool count, possibly notifications, and a final answer. For a deterministic example, `php examples/mcp-sse.php` prints **Double: 42** using offline fixtures ([script](../examples/mcp-sse.php)).
 
 ## JSON and SSE

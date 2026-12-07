@@ -619,7 +619,8 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
             }
             $url = $part['image_url']['url'] ?? $part['document_url']['url'] ?? null;
 
-            if (!is_string($url) || !preg_match('~^data:([^;,]+);base64,(.+)$~s', $url, $matches) || base64_decode($matches[2], true) === false) {
+            // The data must not end with a line break: "s" lets "." match one, and "D" keeps "$" from ignoring it.
+            if (!is_string($url) || !preg_match('~^data:([^;,]+);base64,(.*[^\r\n])$~sD', $url, $matches) || base64_decode($matches[2], true) === false) {
                 throw new InvalidArgumentException('Native media input requires an inline base64 data URI; remote URLs are not downloaded.');
             }
             $parts[] = ['inlineData' => ['mimeType' => $matches[1], 'data' => $matches[2]]];

@@ -176,8 +176,14 @@ class McpServer extends AbstractLazyToolCollection
             ],
         ]);
 
-        $this->serverCapabilities = $result['capabilities'] ?? [];
-        $this->serverInfo = $result['serverInfo'] ?? [];
+        $capabilities = $result['capabilities'] ?? [];
+        $serverInfo = $result['serverInfo'] ?? [];
+
+        if (!is_array($capabilities) || !is_array($serverInfo)) {
+            throw new RuntimeException('MCP server returned an invalid initialize result.');
+        }
+        $this->serverCapabilities = $capabilities;
+        $this->serverInfo = $serverInfo;
     }
 
     private static function clientVersion(): string
@@ -211,7 +217,18 @@ class McpServer extends AbstractLazyToolCollection
             $params = null !== $cursor ? ['cursor' => $cursor] : null;
             $result = $this->sendJsonRpc('tools/list', $params);
 
-            foreach ($result['tools'] ?? [] as $toolData) {
+            $tools = $result['tools'] ?? [];
+
+            if (!is_array($tools)) {
+                throw new RuntimeException('MCP server returned an invalid tool definition.');
+            }
+
+            foreach ($tools as $toolData) {
+                // A missing description or schema is accepted; a value of another type is not.
+                if (!is_array($toolData) || !is_string($toolData['name'] ?? null)
+                    || !is_string($toolData['description'] ?? '') || !is_array($toolData['inputSchema'] ?? [])) {
+                    throw new RuntimeException('MCP server returned an invalid tool definition.');
+                }
                 $name = ToolName::sanitize($toolData['name']);
 
                 if (isset($this->tools[$name])) {

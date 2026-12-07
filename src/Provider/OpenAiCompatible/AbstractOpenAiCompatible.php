@@ -199,6 +199,11 @@ abstract readonly class AbstractOpenAiCompatible implements StreamingChatProvide
      */
     private function parseCompletion(#[SensitiveParameter] array $data, ?string $requestId): ChatResultInterface
     {
+        // The status was a success: the provider reports the failure in the body, as it does in a stream event.
+        if (isset($data['error']) && !isset($data['choices'])) {
+            throw ProviderException::fromErrorObject($this->id, $data, $requestId ?? '');
+        }
+
         try {
             return $this->parseResult($data, $requestId);
         } catch (ProviderException $exception) {
