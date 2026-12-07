@@ -11,7 +11,9 @@ use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -63,19 +65,36 @@ class AssistantMessageTest extends TestCase
         $this->assertCount(2, $message->getToolCalls());
     }
 
-    public function testToolCallsFiltersInvalidItems(): void
+    public function testToolCallsAreSerializedAsAList(): void
     {
         $first = new ToolCall('call_1', 'tool', []);
         $second = new ToolCall('call_2', 'other', []);
-        $message = new AssistantMessage(
-            content: null,
-            toolCalls: [3 => $first, 'invalid', 'key' => $second, 123, null],
-        );
+        $message = new AssistantMessage(content: null, toolCalls: [$first, $second]);
 
         $this->assertSame([$first, $second], $message->getToolCalls());
         $wire = json_decode(json_encode($message, JSON_THROW_ON_ERROR), flags: JSON_THROW_ON_ERROR);
         $this->assertIsArray($wire->tool_calls);
         $this->assertSame(['call_1', 'call_2'], array_column($wire->tool_calls, 'id'));
+    }
+
+    #[TestWith(['invalid'])]
+    #[TestWith([123])]
+    #[TestWith([null])]
+    #[TestWith([['id' => 'call_2']])]
+    public function testToolCallsRejectOtherValues(mixed $invalid): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Expected ToolCall values.');
+
+        new AssistantMessage(content: null, toolCalls: [new ToolCall('call_1', 'tool', []), $invalid]);
+    }
+
+    public function testToolCallsMustBeAList(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Expected a list of ToolCall values.');
+
+        new AssistantMessage(content: null, toolCalls: ['call_1' => new ToolCall('call_1', 'tool', [])]);
     }
 
     public function testJsonSerializeWithoutToolCalls(): void
