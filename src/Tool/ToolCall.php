@@ -18,10 +18,10 @@ readonly class ToolCall implements JsonSerializable
     private const array KNOWN_FIELDS = ['id', 'type', 'function'];
 
     public function __construct(
-        public string $id,
-        public string $name,
-        public array $arguments,
-        public ?array $additionalFields = null,
+        private string $id,
+        private string $name,
+        private array $arguments,
+        private ?array $additionalFields = null,
         private ?string $argumentsJson = null,
     ) {
         if ($argumentsJson !== null && json_decode($argumentsJson, true, flags: JSON_THROW_ON_ERROR) !== $arguments) {
@@ -67,6 +67,27 @@ readonly class ToolCall implements JsonSerializable
             additionalFields: $additional ?: null,
             argumentsJson: $json,
         );
+    }
+
+    public function getId(): string
+    {
+        return $this->id;
+    }
+
+    public function getName(): string
+    {
+        return $this->name;
+    }
+
+    public function getArguments(): array
+    {
+        return $this->arguments;
+    }
+
+    /** Provider-specific fields of the call, replayed as received. */
+    public function getAdditionalFields(): ?array
+    {
+        return $this->additionalFields;
     }
 
     /** Original JSON preserves nested object/array distinctions for schema validation. */

@@ -40,6 +40,7 @@ use ByCerfrance\LlmApiLib\Chat\Chat;
 use ByCerfrance\LlmApiLib\Observation\UsageObserver;
 use ByCerfrance\LlmApiLib\Provider\ObservedProvider;
 use ByCerfrance\LlmApiLib\Provider\RetryProvider;
+use ByCerfrance\LlmApiLib\Usage\Measurement;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 
 require __DIR__ . '/bootstrap.php';
@@ -53,23 +54,23 @@ $firstSnapshot = $collector->snapshot();
 $chat->chat('Define compost.');
 $currentSnapshot = $collector->snapshot();
 
-$total = $currentSnapshot->get('total', 'token');
-echo 'Attempts recorded: ' . $currentSnapshot->recordCount . PHP_EOL;
+$total = $currentSnapshot->get(Measurement::TOTAL, Measurement::UNIT_TOKEN);
+echo 'Attempts recorded: ' . $currentSnapshot->getRecordCount() . PHP_EOL;
 echo 'Total tokens: ' . ($total?->getValue() ?? 'unknown') . PHP_EOL;
-echo 'Known subtotal: ' . ($total?->knownValue ?? 0) . PHP_EOL;
+echo 'Known subtotal: ' . ($total?->getKnownValue() ?? 0) . PHP_EOL;
 ```
 
 With no retries, two provider attempts are recorded. Actual token counts depend on the responses. `$firstSnapshot` never changes after the second call.
 
-The observer is **inside** RetryProvider so every attempt is visible. A failed attempt with unreported usage contributes unknown measurements. If any included total is unknown, `getValue()` returns null while `knownValue` exposes the known subtotal.
+The observer is **inside** RetryProvider so every attempt is visible. A failed attempt with unreported usage contributes unknown measurements. If any included total is unknown, `getValue()` returns null while `getKnownValue()` exposes the known subtotal.
 
 ## Response totals versus cumulative totals
 
 `$response->getUsage()` covers the successful provider turns in that one Chat execution. It does not include prior exchanges or delegated ChatTool executions.
 
-`ChatUsage($chat, $collector)` is a simpler alternative for counting returned chat responses. It also counts the turns completed before a tool loop was interrupted, but it cannot see failed provider attempts. Choose either `ChatUsage` or provider-attempt accounting for chat: the collector rejects combining them because both can count the same turn.
+`ChatUsage($chat, $collector)` is a simpler alternative for counting returned chat responses. It also counts the turns completed before a tool loop was interrupted, but it cannot see failed provider attempts. Choose either `ChatUsage` or provider-attempt accounting for chat: the collector rejects combining them because both can count the same turn. Code that calls `UsageCollector::add()` directly names its accounting method with a `UsageBoundary` case: `PROVIDER` (the default), `CHAT` or `IMAGE`.
 
-Standalone image generation is a separate call. Pass the same collector to `ImageUsage` with either chat accounting method to get a combined token total. Generated images are counted separately under `output` / `image`.
+Standalone image generation is a separate call. Pass the same collector to `ImageUsage` with either chat accounting method to get a combined token total. Generated images are counted separately under `Measurement::OUTPUT` / `Measurement::UNIT_IMAGE`.
 
 To capture delegated chat consumption, observe the actual child providers with the same collector. Do not also add the parent response total.
 
@@ -119,6 +120,6 @@ For a tariff where cached reads are cheaper than ordinary input, the reference c
 - A default UsageCollector keeps immutable UsageRecord leaves inside a UsageComposite. Inspect them with `getDetails()->getRecords()`.
 - Nested composites deduplicate leaves by ID and reject conflicting consumption for the same ID. Totals are computed from leaves, not by adding aggregate totals to their details.
 - `new UsageCollector(retainDetails: false)` keeps compact totals without retained records. Feed each provider record exactly once: compact mode does not retain an unbounded deduplication set.
-- Metrics are grouped by name and unit. Images, tokens and currencies remain separate. Price each model's records before combining costs across models.
+- Metrics are grouped by name and unit. The `Measurement` constants name the standard ones (`INPUT`, `OUTPUT`, `TOTAL`, `CACHED_INPUT`, `COST`; units `UNIT_TOKEN`, `UNIT_IMAGE`); names and units remain free strings, so an application can record its own. Images, tokens and currencies remain separate. Price each model's records before combining costs across models.
 
 Offline: [examples/usage.php](../examples/usage.php). Related: [Retries and failover](retries-and-failover.md), [Tools](tools.md).

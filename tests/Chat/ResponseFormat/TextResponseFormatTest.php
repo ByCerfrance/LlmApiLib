@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace ByCerfrance\LlmApiLib\Tests\Chat\ResponseFormat;
 
 use ByCerfrance\LlmApiLib\Chat\ResponseFormat\TextResponseFormat;

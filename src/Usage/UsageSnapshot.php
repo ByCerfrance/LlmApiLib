@@ -7,8 +7,13 @@ namespace ByCerfrance\LlmApiLib\Usage;
 readonly class UsageSnapshot
 {
     /** @param list<UsageTotal> $totals */
-    public function __construct(public int $recordCount, private array $totals)
+    public function __construct(private int $recordCount, private array $totals)
     {
+    }
+
+    public function getRecordCount(): int
+    {
+        return $this->recordCount;
     }
 
     /** @return list<UsageTotal> */
@@ -20,7 +25,7 @@ readonly class UsageSnapshot
     public function get(string $name, string $unit): ?UsageTotal
     {
         foreach ($this->totals as $total) {
-            if ($total->name === $name && $total->unit === $unit) {
+            if ($total->getName() === $name && $total->getUnit() === $unit) {
                 return $total;
             }
         }

@@ -12,7 +12,7 @@ use ByCerfrance\LlmApiLib\Chat\ChatUsage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardException;
 use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
 use ByCerfrance\LlmApiLib\Content\TextContent;
@@ -37,6 +37,7 @@ use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
 use ByCerfrance\LlmApiLib\Usage\Pricing\UnitPricing;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\UsageAccumulator;
+use ByCerfrance\LlmApiLib\Usage\UsageBoundary;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageComposite;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
@@ -55,6 +56,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(UsageSnapshot::class)]
 #[CoversClass(UsageTotal::class)]
 #[CoversClass(UsageCollector::class)]
+#[UsesClass(UsageBoundary::class)]
 #[CoversClass(Pricing::class)]
 #[CoversClass(UnitPricing::class)]
 #[CoversClass(Cost::class)]
@@ -72,7 +74,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(TextContent::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(ToolErrorPolicy::class)]
 #[UsesClass(GuardException::class)]
 #[UsesClass(Model::class)]
@@ -133,7 +135,7 @@ class AccountingTest extends TestCase
         $collector = new UsageCollector();
         $collector->add($record);
         $collector->add($copy);
-        $this->assertSame(1, $collector->snapshot()->recordCount);
+        $this->assertSame(1, $collector->snapshot()->getRecordCount());
         $this->assertCount(1, (new UsageComposite($record, $copy))->getRecords());
         $this->assertSame(3, $collector->getDetails()?->snapshot()->get('input', 'token')->getValue());
     }
@@ -146,8 +148,8 @@ class AccountingTest extends TestCase
         );
         $total = $usage->snapshot()->get('output', 'token');
         $this->assertNull($total->getValue());
-        $this->assertSame(12, $total->knownValue);
-        $this->assertSame(1, $total->unknownCount);
+        $this->assertSame(12, $total->getKnownValue());
+        $this->assertSame(1, $total->getUnknownCount());
         $this->assertSame(2, $usage->snapshot()->get('output', 'image')->getValue());
         $this->assertNull($usage->snapshot()->get('input', 'token'));
     }
@@ -161,9 +163,9 @@ class AccountingTest extends TestCase
             $collector->add(UsageRecord::fromTokens((string) $i, new TokenUsage(1, 2, 3, 0)));
         }
         $this->assertNull($collector->getDetails());
-        $this->assertSame(1, $snapshot->recordCount);
+        $this->assertSame(1, $snapshot->getRecordCount());
         $this->assertSame(3, $snapshot->get('total', 'token')->getValue());
-        $this->assertSame(101, $collector->snapshot()->recordCount);
+        $this->assertSame(101, $collector->snapshot()->getRecordCount());
         $this->assertCount(4, $collector->snapshot()->getTotals());
     }
 
@@ -200,10 +202,10 @@ class AccountingTest extends TestCase
         $collector->add(new UsageRecord('known', [$pricing->estimate($known)->toMeasurement()], 'first-provider', 'first-model'));
         $collector->add(new UsageRecord('unknown', [$pricing->estimate($unknown)->toMeasurement()], 'second-provider', 'second-model'));
         $cost = $collector->snapshot()->get('cost', 'USD');
-        $this->assertSame(2, $collector->snapshot()->recordCount);
+        $this->assertSame(2, $collector->snapshot()->getRecordCount());
         $this->assertNull($cost->getValue());
-        $this->assertSame(1, $cost->unknownCount);
-        $this->assertEqualsWithDelta(0.002606, $cost->knownValue, 1e-12);
+        $this->assertSame(1, $cost->getUnknownCount());
+        $this->assertEqualsWithDelta(0.002606, $cost->getKnownValue(), 1e-12);
         $this->assertNull($pricing->estimate(TokenUsage::sum($known, $unknown))->amount);
         $this->assertNull($known->getCachedTokens());
     }
@@ -224,7 +226,7 @@ class AccountingTest extends TestCase
         $collector = new UsageCollector();
         $retry = new RetryProvider(new ObservedProvider($provider, new UsageObserver($collector)), new RetryPolicy(initialDelayMs: 0));
         $retry->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation())));
-        $this->assertSame(2, $collector->snapshot()->recordCount);
+        $this->assertSame(2, $collector->snapshot()->getRecordCount());
         $this->assertSame(20, $collector->snapshot()->get('total', 'token')->getValue());
         $this->assertNull($collector->snapshot()->get('cached_input', 'token')->getValue());
     }
@@ -259,7 +261,7 @@ class AccountingTest extends TestCase
         $chat->expects($this->once())->method('chat')->willReturn($response);
         $collector = new UsageCollector();
         (new ChatUsage(new ChatUsage($chat, $collector), $collector))->chat('Hi');
-        $this->assertSame(1, $collector->snapshot()->recordCount);
+        $this->assertSame(1, $collector->snapshot()->getRecordCount());
         $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
     }
 
@@ -289,9 +291,26 @@ class AccountingTest extends TestCase
             (new ChatUsage($chat, $collector))->chat('Hi');
             $this->fail('Expected the interruption to propagate.');
         } catch (InterruptedChatException) {
-            $this->assertSame(2, $collector->snapshot()->recordCount);
+            $this->assertSame(2, $collector->snapshot()->getRecordCount());
             $this->assertSame(30, $collector->snapshot()->get('total', 'token')->getValue());
         }
+    }
+
+    public function testStandardMeasurementsAreNamedByConstants(): void
+    {
+        $measurements = [];
+
+        foreach (UsageRecord::fromTokens('id', new TokenUsage(4, 3, 7, 1))->getMeasurements() as $measurement) {
+            $measurements[$measurement->name] = [$measurement->unit, $measurement->value];
+        }
+        $this->assertSame([
+            'input' => ['token', 4], 'output' => ['token', 3], 'total' => ['token', 7], 'cached_input' => ['token', 1],
+        ], $measurements);
+        $this->assertSame(
+            ['input', 'output', 'total', 'cached_input', 'cost', 'token', 'image'],
+            [Measurement::INPUT, Measurement::OUTPUT, Measurement::TOTAL, Measurement::CACHED_INPUT, Measurement::COST, Measurement::UNIT_TOKEN, Measurement::UNIT_IMAGE],
+        );
+        $this->assertSame(['provider', 'chat', 'image'], array_column(UsageBoundary::cases(), 'value'));
     }
 
     public function testAccountingBoundariesCannotBeMixed(): void
@@ -302,28 +321,27 @@ class AccountingTest extends TestCase
         $collector->add(UsageRecord::fromTokens('attempt', new TokenUsage()));
     }
 
-    #[TestWith([true, 'chat', 'provider'])]
-    #[TestWith([false, 'chat', 'provider'])]
-    #[TestWith([true, 'provider', 'chat'])]
-    #[TestWith([false, 'provider', 'chat'])]
-    public function testImageRecordsShareEitherChatBoundaryButCannotMaskAConflict(bool $retainDetails, string $chatBoundary, string $conflict): void
+    #[TestWith([true, UsageBoundary::CHAT, UsageBoundary::PROVIDER])]
+    #[TestWith([false, UsageBoundary::CHAT, UsageBoundary::PROVIDER])]
+    #[TestWith([true, UsageBoundary::PROVIDER, UsageBoundary::CHAT])]
+    #[TestWith([false, UsageBoundary::PROVIDER, UsageBoundary::CHAT])]
+    public function testImageRecordsShareEitherChatBoundaryButCannotMaskAConflict(bool $retainDetails, UsageBoundary $chatBoundary, UsageBoundary $conflict): void
     {
         $collector = new UsageCollector(retainDetails: $retainDetails);
         $imageUsage = [new Measurement('total', 'token', 5), new Measurement('output', 'image', 1)];
-        $collector->add(new UsageRecord('first-image', $imageUsage), 'image');
+        $collector->add(new UsageRecord('first-image', $imageUsage), UsageBoundary::IMAGE);
         $collector->add(UsageRecord::fromTokens('chat-call', new TokenUsage(10, 5, 15)), $chatBoundary);
-        $collector->add(new UsageRecord('second-image', $imageUsage), 'image');
+        $collector->add(new UsageRecord('second-image', $imageUsage), UsageBoundary::IMAGE);
 
         try {
             $collector->add(UsageRecord::fromTokens('overlap', new TokenUsage(10, 5, 15)), $conflict);
             $this->fail('Expected overlapping chat accounting to be rejected.');
         } catch (InvalidArgumentException $exception) {
-            $this->assertStringContainsString($chatBoundary, $exception->getMessage());
-            $this->assertStringContainsString($conflict, $exception->getMessage());
+            $this->assertSame(sprintf('Cannot mix "%s" and "%s" accounting in one collector.', $chatBoundary->value, $conflict->value), $exception->getMessage());
         }
 
         $snapshot = $collector->snapshot();
-        $this->assertSame(3, $snapshot->recordCount);
+        $this->assertSame(3, $snapshot->getRecordCount());
         $this->assertSame(25, $snapshot->get('total', 'token')->getValue());
         $this->assertSame(2, $snapshot->get('output', 'image')->getValue());
     }

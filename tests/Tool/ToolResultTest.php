@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Tests\Tool;
 
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Content\ArrayContent;
 use ByCerfrance\LlmApiLib\Content\ContentInterface;
 use ByCerfrance\LlmApiLib\Content\DocumentUrlContent;
@@ -29,7 +29,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(JsonContent::class)]
 #[UsesClass(NullContent::class)]
 #[UsesClass(TextContent::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(Capability::class)]
 class ToolResultTest extends TestCase
 {
@@ -41,7 +41,7 @@ class ToolResultTest extends TestCase
         );
 
         $this->assertSame('call_123', $result->getToolCallId());
-        $this->assertSame(RoleEnum::TOOL, $result->getRole());
+        $this->assertSame(Role::TOOL, $result->getRole());
         $this->assertInstanceOf(TextContent::class, $result->getContent());
         $this->assertSame('The weather is sunny', (string)$result->getContent());
     }
@@ -76,7 +76,7 @@ class ToolResultTest extends TestCase
 
         $json = $result->jsonSerialize();
 
-        $this->assertSame(RoleEnum::TOOL, $json['role']);
+        $this->assertSame(Role::TOOL, $json['role']);
         $this->assertSame('call_abc', $json['tool_call_id']);
         $this->assertSame('Result data', $json['content']);
     }

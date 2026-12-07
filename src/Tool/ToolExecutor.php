@@ -26,31 +26,31 @@ readonly class ToolExecutor
         ToolErrorPolicy $policy,
     ): ToolResult {
         if (($completed = $registry->get($call)) !== null) {
-            $this->observer?->observe(new ExecutionEvent($call->id, ExecutionPhase::TOOL_REUSED, $call->name));
+            $this->observer?->observe(new ExecutionEvent($call->getId(), ExecutionPhase::TOOL_REUSED, $call->getName()));
 
             return $completed;
         }
-        $this->observer?->observe(new ExecutionEvent($call->id, ExecutionPhase::TOOL_STARTED, $call->name));
+        $this->observer?->observe(new ExecutionEvent($call->getId(), ExecutionPhase::TOOL_STARTED, $call->getName()));
         $errorType = 'unknown_tool';
 
         try {
-            $tool = $tools->get($call->name);
+            $tool = $tools->get($call->getName());
             $errorType = 'invalid_arguments';
             $this->validator->validate($tool, $call);
             $errorType = 'execution_failed';
             $result = $tools->execute($call);
         } catch (Throwable $exception) {
-            $this->observer?->observe(new ExecutionEvent($call->id, ExecutionPhase::TOOL_FAILED, $call->name, failureKind: $errorType));
+            $this->observer?->observe(new ExecutionEvent($call->getId(), ExecutionPhase::TOOL_FAILED, $call->getName(), failureKind: $errorType));
 
             if ($policy === ToolErrorPolicy::STOP) {
-                throw new RuntimeException(sprintf('Tool "%s" failed (%s).', $call->name, $errorType), previous: $exception);
+                throw new RuntimeException(sprintf('Tool "%s" failed (%s).', $call->getName(), $errorType), previous: $exception);
             }
 
             // Schema configuration errors cannot be repaired by changing model arguments.
             if ($errorType === 'invalid_arguments' && !$exception instanceof InvalidArgumentException) {
                 throw $exception;
             }
-            $result = new ToolResult($call->id, ['error' => ['type' => $errorType, 'message' => match ($errorType) {
+            $result = new ToolResult($call->getId(), ['error' => ['type' => $errorType, 'message' => match ($errorType) {
                 'unknown_tool' => 'The requested tool is not available.',
                 'invalid_arguments' => 'Arguments do not match the tool JSON Schema.',
                 default => 'Tool execution failed.',
@@ -61,7 +61,7 @@ readonly class ToolExecutor
             return $result;
         }
         $registry->record($call, $result);
-        $this->observer?->observe(new ExecutionEvent($call->id, ExecutionPhase::TOOL_COMPLETED, $call->name));
+        $this->observer?->observe(new ExecutionEvent($call->getId(), ExecutionPhase::TOOL_COMPLETED, $call->getName()));
 
         return $result;
     }

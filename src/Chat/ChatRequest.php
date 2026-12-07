@@ -257,9 +257,9 @@ final readonly class ChatRequest implements ChatRequestInterface
     }
 
     #[Override]
-    public function withOutputModalities(?array $modalities): ChatRequestInterface
+    public function withOutputModalities(?array $outputModalities): ChatRequestInterface
     {
-        return $this->copy(['outputModalities' => $modalities]);
+        return $this->copy(['outputModalities' => $outputModalities]);
     }
 
     #[Override]
@@ -269,8 +269,8 @@ final readonly class ChatRequest implements ChatRequestInterface
     }
 
     #[Override]
-    public function withImageConfig(?array $config): ChatRequestInterface
+    public function withImageConfig(?array $imageConfig): ChatRequestInterface
     {
-        return $this->copy(['imageConfig' => $config]);
+        return $this->copy(['imageConfig' => $imageConfig]);
     }
 }

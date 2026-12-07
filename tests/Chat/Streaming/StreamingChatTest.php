@@ -52,6 +52,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Usage\Measurement;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\UsageAccumulator;
+use ByCerfrance\LlmApiLib\Usage\UsageBoundary;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
 use ByCerfrance\LlmApiLib\Usage\UsageSnapshot;
@@ -106,6 +107,7 @@ use RuntimeException;
 #[UsesClass(Measurement::class)]
 #[UsesClass(UsageAccumulator::class)]
 #[UsesClass(UsageCollector::class)]
+#[UsesClass(UsageBoundary::class)]
 #[UsesClass(UsageRecord::class)]
 #[UsesClass(UsageSnapshot::class)]
 #[UsesClass(UsageTotal::class)]
@@ -178,7 +180,7 @@ class StreamingChatTest extends TestCase
             $this->assertSame('Tool "work" failed (execution_failed).', $exception->getMessage());
             $this->assertSame([$turn], $exception->getTurns());
             $this->assertCount(2, $exception->getConversation());
-            $this->assertSame(1, $collector->snapshot()->recordCount);
+            $this->assertSame(1, $collector->snapshot()->getRecordCount());
         }
     }
 
@@ -351,7 +353,7 @@ class StreamingChatTest extends TestCase
             iterator_to_array($chat->stream('Hi'));
             $this->fail('Guard must reject.');
         } catch (GuardException) {
-            $this->assertSame(1, $collector->snapshot()->recordCount);
+            $this->assertSame(1, $collector->snapshot()->getRecordCount());
             $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
         }
     }

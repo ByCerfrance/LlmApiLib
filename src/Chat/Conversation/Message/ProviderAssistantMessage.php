@@ -16,13 +16,28 @@ readonly class ProviderAssistantMessage extends AssistantMessage
     public function __construct(
         ContentInterface $content,
         array $toolCalls,
-        public string $protocol,
-        public string $providerId,
-        public string $modelName,
+        private string $protocol,
+        private string $providerId,
+        private string $modelName,
         array $nativeContent,
     ) {
         parent::__construct($content, $toolCalls);
         $this->nativeJson = json_encode($nativeContent, JSON_THROW_ON_ERROR);
+    }
+
+    public function getProtocol(): string
+    {
+        return $this->protocol;
+    }
+
+    public function getProviderId(): string
+    {
+        return $this->providerId;
+    }
+
+    public function getModelName(): string
+    {
+        return $this->modelName;
     }
 
     public function getNativeContent(): array

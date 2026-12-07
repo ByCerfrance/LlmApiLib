@@ -10,7 +10,7 @@ use ByCerfrance\LlmApiLib\Chat\ChatResponse;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\SystemMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
@@ -88,8 +88,8 @@ class ChatTest extends TestCase
         $this->assertCount(5, $branch->toConversation());
         $this->assertSame(['Reply in French.', 'Explain crop rotation.', 'Answer 1', 'Give an example.'], $this->contents($provider->requests[1]));
         $this->assertSame(['Reply in French.', 'Explain crop rotation.', 'Answer 1', 'Summarize instead.'], $this->contents($provider->requests[2]));
-        $this->assertSame([RoleEnum::SYSTEM, RoleEnum::USER, RoleEnum::ASSISTANT, RoleEnum::USER], array_map(
-            static fn ($message): RoleEnum => $message->getRole(),
+        $this->assertSame([Role::SYSTEM, Role::USER, Role::ASSISTANT, Role::USER], array_map(
+            static fn ($message): Role => $message->getRole(),
             iterator_to_array($provider->requests[1]->getRequest()->getConversation(), false),
         ));
 

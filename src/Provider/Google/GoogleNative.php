@@ -6,7 +6,7 @@ namespace ByCerfrance\LlmApiLib\Provider\Google;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\ProviderAssistantMessage;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\OutputModality;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
@@ -134,12 +134,12 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         foreach ($input->getConversation() as $message) {
             if ($message instanceof AssistantMessage) {
                 foreach ($message->getToolCalls() as $call) {
-                    $calls[$call->id] = $call;
+                    $calls[$call->getId()] = $call;
                 }
             }
 
             if ($message instanceof ProviderAssistantMessage) {
-                if ($message->protocol !== self::PROTOCOL || $message->providerId !== $this->id || $message->modelName !== $request->getModel()->getName()) {
+                if ($message->getProtocol() !== self::PROTOCOL || $message->getProviderId() !== $this->id || $message->getModelName() !== $request->getModel()->getName()) {
                     throw new InvalidArgumentException('Native continuation belongs to a different protocol, provider or model.');
                 }
                 $contents[] = $message->getNativeContent();
@@ -148,10 +148,10 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
 
             if ($message instanceof ToolResult) {
                 $call = $calls[$message->getToolCallId()] ?? throw new InvalidArgumentException('Tool response has no native invocation.');
-                $functionResponse = ['name' => $call->name, 'response' => ['result' => $message->getContentText()]];
+                $functionResponse = ['name' => $call->getName(), 'response' => ['result' => $message->getContentText()]];
 
-                if (isset($call->additionalFields['google_native_id'])) {
-                    $functionResponse['id'] = $call->additionalFields['google_native_id'];
+                if (isset($call->getAdditionalFields()['google_native_id'])) {
+                    $functionResponse['id'] = $call->getAdditionalFields()['google_native_id'];
                 }
                 $lastIndex = array_key_last($contents);
 
@@ -165,7 +165,7 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
             }
             $parts = $this->parts($message->getContent());
 
-            if ($message->getRole() === RoleEnum::SYSTEM) {
+            if ($message->getRole() === Role::SYSTEM) {
                 if ($contents !== []) {
                     throw new InvalidArgumentException('Native system instructions must precede conversation messages.');
                 }
@@ -183,10 +183,10 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
                 throw new InvalidArgumentException('Function-call history requires native continuation metadata.');
             }
 
-            if (!in_array($message->getRole(), [RoleEnum::USER, RoleEnum::ASSISTANT], true)) {
+            if (!in_array($message->getRole(), [Role::USER, Role::ASSISTANT], true)) {
                 throw new InvalidArgumentException('Unsupported native message role.');
             }
-            $contents[] = ['role' => $message->getRole() === RoleEnum::ASSISTANT ? 'model' : 'user', 'parts' => $parts];
+            $contents[] = ['role' => $message->getRole() === Role::ASSISTANT ? 'model' : 'user', 'parts' => $parts];
         }
 
         if ($contents === []) {
@@ -619,7 +619,8 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
             }
             $url = $part['image_url']['url'] ?? $part['document_url']['url'] ?? null;
 
-            if (!is_string($url) || !preg_match('~^data:([^;,]+);base64,(.+)$~s', $url, $matches) || base64_decode($matches[2], true) === false) {
+            // The data must not end with a line break: "s" lets "." match one, and "D" keeps "$" from ignoring it.
+            if (!is_string($url) || !preg_match('~^data:([^;,]+);base64,(.*[^\r\n])$~sD', $url, $matches) || base64_decode($matches[2], true) === false) {
                 throw new InvalidArgumentException('Native media input requires an inline base64 data URI; remote URLs are not downloaded.');
             }
             $parts[] = ['inlineData' => ['mimeType' => $matches[1], 'data' => $matches[2]]];

@@ -199,6 +199,11 @@ abstract readonly class AbstractOpenAiCompatible implements StreamingChatProvide
      */
     private function parseCompletion(#[SensitiveParameter] array $data, ?string $requestId): ChatResultInterface
     {
+        // The status was a success: the provider reports the failure in the body, as it does in a stream event.
+        if (isset($data['error']) && !isset($data['choices'])) {
+            throw ProviderException::fromErrorObject($this->id, $data, $requestId ?? '');
+        }
+
         try {
             return $this->parseResult($data, $requestId);
         } catch (ProviderException $exception) {
@@ -250,10 +255,10 @@ abstract readonly class AbstractOpenAiCompatible implements StreamingChatProvide
             unset($call['index']);
             $parsed = ToolCall::fromArray($call);
 
-            if (isset($parsedCalls[$parsed->id])) {
+            if (isset($parsedCalls[$parsed->getId()])) {
                 throw new RuntimeException('Duplicate tool invocation ID in a provider turn.');
             }
-            $parsedCalls[$parsed->id] = $parsed;
+            $parsedCalls[$parsed->getId()] = $parsed;
         }
         $finishReason = $choice['finish_reason'] ?? null;
 

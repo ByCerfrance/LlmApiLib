@@ -97,12 +97,12 @@ class OpenApi extends AbstractLazyToolCollection
             // Decoded as objects, so that nested empty objects are not sent as empty lists.
             $bodyArguments = (array)json_decode($call->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
-            throw self::unencodableArguments($call->name, $exception);
+            throw self::unencodableArguments($call->getName(), $exception);
         }
-        $result = $this->sendOperation($call->name, $call->arguments, $bodyArguments);
+        $result = $this->sendOperation($call->getName(), $call->getArguments(), $bodyArguments);
 
         return new ToolResult(
-            toolCallId: $call->id,
+            toolCallId: $call->getId(),
             content: $result,
         );
     }
@@ -243,11 +243,18 @@ class OpenApi extends AbstractLazyToolCollection
         );
     }
 
+    private static function invalidOperation(string $method, string $path): RuntimeException
+    {
+        return new RuntimeException(
+            sprintf('OpenAPI operation "%s %s" has an invalid definition.', strtoupper($method), $path)
+        );
+    }
+
     #[Override]
     protected function doInitialize(): void
     {
         $baseUrl = $this->baseUrl ?? $this->spec->servers[0]->url ?? '';
-        $parts = parse_url($baseUrl);
+        $parts = is_string($baseUrl) ? parse_url($baseUrl) : false;
 
         if (!is_array($parts)
             || !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true)
@@ -297,8 +304,17 @@ class OpenApi extends AbstractLazyToolCollection
                     continue;
                 }
 
+                $operationParams = $operation->parameters ?? [];
+                $description = $operation->summary ?? $operation->description ?? '';
+
+                // The parser does not check the types of these values: a malformed one must not surface as a TypeError.
+                if (!is_string($operationId) || !is_string($description)
+                    || !self::areParameters($pathLevelParams) || !self::areParameters($operationParams)) {
+                    throw self::invalidOperation($method, (string)$path);
+                }
+
                 // Merge path-level + operation-level parameters (operation overrides path-level by name+in)
-                $mergedParams = $this->mergeParameters($pathLevelParams, $operation->parameters ?? []);
+                $mergedParams = $this->mergeParameters($pathLevelParams, $operationParams);
 
                 // Classify by location
                 $pathParams = [];
@@ -332,7 +348,14 @@ class OpenApi extends AbstractLazyToolCollection
                     $jsonContent = $requestBody->content['application/json'] ?? null;
 
                     if (null !== $jsonContent && null !== $jsonContent->schema) {
+                        if (!$jsonContent->schema instanceof Schema) {
+                            throw self::invalidOperation($method, (string)$path);
+                        }
                         $bodySchema = $this->schemaToArray($jsonContent->schema);
+
+                        if (!is_array($bodySchema['properties'] ?? []) || !is_array($bodySchema['required'] ?? [])) {
+                            throw self::invalidOperation($method, (string)$path);
+                        }
                     }
                 }
 
@@ -344,8 +367,6 @@ class OpenApi extends AbstractLazyToolCollection
                     $bodySchema,
                     self::isClosedBody(strtoupper($method), $bodySchema),
                 );
-
-                $description = $operation->summary ?? $operation->description ?? '';
 
                 // Providers reject a whole request when one tool name is outside ^[a-zA-Z0-9_-]{1,64}$.
                 $name = ToolName::sanitize($operationId);
@@ -370,6 +391,25 @@ class OpenApi extends AbstractLazyToolCollection
         }
 
         return $tools;
+    }
+
+    /**
+     * Whether discovery can read the parameters: resolved Parameter objects with a name, a location and typed fields.
+     */
+    private static function areParameters(mixed $parameters): bool
+    {
+        if (!is_array($parameters)) {
+            return false;
+        }
+
+        foreach ($parameters as $param) {
+            if (!$param instanceof Parameter || !is_string($param->name) || !is_string($param->in)
+                || !is_string($param->description ?? '') || !(null === $param->schema || $param->schema instanceof Schema)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

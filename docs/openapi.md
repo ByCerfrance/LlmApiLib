@@ -57,7 +57,7 @@ The adapter expects a parsed, reference-resolved specification. `baseUrl` overri
 
 ## Understand the mapping
 
-- Tool names come from operation IDs. Operation IDs are exposed with characters other than letters, digits, `_` and `-` replaced by `_`, and truncated to 64 characters (`pets.list` becomes `pets_list`). Operations without an operationId are skipped.
+- Tool names come from operation IDs. Operation IDs are exposed with characters other than letters, digits, `_` and `-` replaced by `_`, and truncated to 64 characters (`pets.list` becomes `pets_list`). Operations without an operationId are skipped. An operation that cannot be read fails the discovery with a `RuntimeException` such as `OpenAPI operation "GET /pets" has an invalid definition.`: an operationId, summary or description that is not a string, a parameter that is not resolved or has no string name and location, a schema that is not resolved, or a body schema whose `properties` or `required` have another type.
 - Path arguments fill URL placeholders; query and header arguments go to their corresponding locations.
 - For POST, PUT and PATCH, the properties declared by the JSON request body schema are sent as the JSON body. Arguments the operation does not declare are rejected, unless the body schema allows additional properties or declares no properties at all: the remaining arguments are then sent in the body. An operation without a JSON request body sends no body.
 - The HTTP response body becomes the tool result. HTTP errors raise an exception, handled according to the ChatRequest tool error policy.

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Usage;
 
-/** Compact totals without history or ID retention. Feed each record exactly once. */
+/** @internal Compact totals without history or ID retention. Feed each record exactly once. */
 class UsageAccumulator
 {
     /** @var array<string, UsageTotal> */
@@ -19,8 +19,8 @@ class UsageAccumulator
             $this->totals[$key] = new UsageTotal(
                 $measurement->name,
                 $measurement->unit,
-                $previous->knownValue + ($measurement->value ?? 0),
-                $previous->unknownCount + ($measurement->value === null ? 1 : 0)
+                $previous->getKnownValue() + ($measurement->value ?? 0),
+                $previous->getUnknownCount() + ($measurement->value === null ? 1 : 0)
             );
         }
         $this->recordCount++;

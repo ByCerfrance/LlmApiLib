@@ -70,9 +70,9 @@ readonly class FilteredToolCollection implements ToolCollectionInterface
     #[Override]
     public function execute(ToolCall $call): ToolResult
     {
-        if (!$this->isAllowed($call->name)) {
+        if (!$this->isAllowed($call->getName())) {
             throw new RuntimeException(
-                sprintf('Tool "%s" is not allowed by filter', $call->name)
+                sprintf('Tool "%s" is not allowed by filter', $call->getName())
             );
         }
 

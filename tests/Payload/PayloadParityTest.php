@@ -6,7 +6,7 @@ namespace ByCerfrance\LlmApiLib\Tests\Payload;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\ResponseFormat\JsonObjectFormat;
 use ByCerfrance\LlmApiLib\Chat\ResponseFormat\JsonSchemaFormat;
@@ -42,7 +42,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ServiceTier::class)]
 #[UsesClass(ToolChoice::class)]
 #[UsesClass(Message::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(JsonContent::class)]
 #[UsesClass(ArrayContent::class)]

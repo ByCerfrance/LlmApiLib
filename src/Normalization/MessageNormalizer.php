@@ -45,7 +45,7 @@ readonly class MessageNormalizer
         }
 
         return match ($message::class) {
-            ProviderAssistantMessage::class => new ProviderAssistantMessage($content, $message->getToolCalls(), $message->protocol, $message->providerId, $message->modelName, $message->getNativeContent()),
+            ProviderAssistantMessage::class => new ProviderAssistantMessage($content, $message->getToolCalls(), $message->getProtocol(), $message->getProviderId(), $message->getModelName(), $message->getNativeContent()),
             AssistantMessage::class => new AssistantMessage($content, $message->getToolCalls()),
             SystemMessage::class => new SystemMessage($content),
             UserMessage::class => new UserMessage($content),

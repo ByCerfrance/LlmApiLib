@@ -13,13 +13,14 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\ProviderAssistantMessage;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\OutputModality;
 use ByCerfrance\LlmApiLib\Chat\ServiceTier;
 use ByCerfrance\LlmApiLib\Content\ArrayContent;
 use ByCerfrance\LlmApiLib\Content\ImageContent;
+use ByCerfrance\LlmApiLib\Content\ImageUrlContent;
 use ByCerfrance\LlmApiLib\Content\RawJsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Content\TextFormat;
@@ -65,6 +66,7 @@ use InvalidArgumentException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
@@ -102,13 +104,14 @@ use RuntimeException;
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(UserMessage::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(FinishReason::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(RawJsonContent::class)]
 #[UsesClass(TextFormat::class)]
 #[UsesClass(ArrayContent::class)]
 #[UsesClass(ImageAsset::class)]
+#[UsesClass(ImageUrlContent::class)]
 #[UsesClass(ServiceTier::class)]
 #[UsesClass(ToolErrorPolicy::class)]
 #[UsesClass(ToolExecutor::class)]
@@ -388,6 +391,31 @@ class GoogleNativeTest extends TestCase
         $chat->chat(new ChatRequest(new Conversation(['Draw']), serviceTier: $tier));
         $this->assertSame($expected, $requests[0]['body']['serviceTier'] ?? null);
         $this->assertArrayNotHasKey('serviceTier', $requests[0]['body']['generationConfig'] ?? []);
+    }
+
+    public function testInlineDataUrlIsSentAsInlineData(): void
+    {
+        $requests = [];
+        $chat = new Chat(new GoogleNative('key', $this->client([$this->native('image')], $requests)), new Model('model'));
+        $chat->chat(new ChatRequest(new Conversation([new UserMessage(new ImageUrlContent('data:image/png;base64,' . base64_encode('pixels')))])));
+
+        $this->assertSame([['inlineData' => ['mimeType' => 'image/png', 'data' => base64_encode('pixels')]]], $requests[0]['body']['contents'][0]['parts']);
+    }
+
+    #[TestWith(["\n"])]
+    #[TestWith(["\r\n"])]
+    #[TestWith(["\r"])]
+    public function testDataUrlEndingWithALineBreakIsRejectedBeforeAnyRequest(string $lineBreak): void
+    {
+        $requests = [];
+        $chat = new Chat(new GoogleNative('key', $this->client([], $requests)), new Model('model'));
+        $request = new ChatRequest(new Conversation([
+            new UserMessage(new ImageUrlContent('data:image/png;base64,' . base64_encode('pixels') . $lineBreak)),
+        ]));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Native media input requires an inline base64 data URI; remote URLs are not downloaded.');
+        $chat->chat($request);
     }
 
     public function testNativeUnsupportedServiceTierIsOmitted(): void

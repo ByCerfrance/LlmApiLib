@@ -12,7 +12,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\MessageInterface;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\ProviderAssistantMessage;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\SystemMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
@@ -83,7 +83,7 @@ use RuntimeException;
 #[UsesClass(ProviderAssistantMessage::class)]
 #[UsesClass(SystemMessage::class)]
 #[UsesClass(UserMessage::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(ArrayContent::class)]
 #[UsesClass(ImageUrlContent::class)]
 #[UsesClass(JsonContent::class)]
@@ -346,14 +346,17 @@ class ChatNormalizationTest extends TestCase
         $stream = (new StreamingChat($provider, new Model('model'), responseNormalizer: $normalizer))->stream('Question');
         $types = [];
 
+        $thrown = null;
+
         try {
             foreach ($stream as $event) {
                 $types[] = $event->type;
             }
-            self::fail('Expected the normalizer failure.');
-        } catch (RuntimeException $exception) {
-            self::assertSame($failure, $exception);
+        } catch (RuntimeException $caught) {
+            $thrown = $caught;
         }
+
+        self::assertSame($failure, $thrown);
         self::assertSame([ChatEventType::TEXT_DELTA], $types);
         self::assertSame(1, $provider->released);
     }

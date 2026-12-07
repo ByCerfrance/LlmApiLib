@@ -57,9 +57,9 @@ class FilteredToolCollectionTest extends TestCase
             #[Override]
             public function execute(ToolCall $call): ToolResult
             {
-                $this->executed[] = $call->name;
+                $this->executed[] = $call->getName();
 
-                return new ToolResult($call->id, 'ran ' . $call->name);
+                return new ToolResult($call->getId(), 'ran ' . $call->getName());
             }
         };
     }

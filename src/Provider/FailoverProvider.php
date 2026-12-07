@@ -68,7 +68,7 @@ class FailoverProvider implements ChatProviderInterface
 
             if ($message instanceof AssistantMessage) {
                 foreach ($message->getToolCalls() as $call) {
-                    if ($call->additionalFields !== null && $call->additionalFields !== []) {
+                    if ($call->getAdditionalFields() !== null && $call->getAdditionalFields() !== []) {
                         return true;
                     }
                 }

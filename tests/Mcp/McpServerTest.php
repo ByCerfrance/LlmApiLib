@@ -27,6 +27,7 @@ use InvalidArgumentException;
 use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
@@ -512,6 +513,92 @@ class McpServerTest extends TestCase
         $this->assertSame('', $tool->getDescription());
     }
 
+    public static function malformedToolLists(): iterable
+    {
+        yield 'missing name' => [[['description' => 'No name', 'inputSchema' => []]]];
+        yield 'null name' => [[['name' => null]]];
+        yield 'integer name' => [[['name' => 42]]];
+        yield 'list name' => [[['name' => ['tool']]]];
+        yield 'integer description' => [[['name' => 'tool', 'description' => 42]]];
+        yield 'list description' => [[['name' => 'tool', 'description' => ['Text']]]];
+        yield 'string schema' => [[['name' => 'tool', 'inputSchema' => '{"type":"object"}']]];
+        yield 'boolean schema' => [[['name' => 'tool', 'inputSchema' => true]]];
+        yield 'string entry' => [['tool']];
+        yield 'entry after a valid one' => [[['name' => 'tool'], ['name' => false]]];
+        yield 'string list' => ['tool'];
+        yield 'integer list' => [42];
+    }
+
+    #[DataProvider('malformedToolLists')]
+    public function testMalformedToolDefinitionIsReportedByEveryAccess(mixed $tools): void
+    {
+        foreach ([
+            static fn (McpServer $server): mixed => $server->count(),
+            static fn (McpServer $server): mixed => $server->has('tool'),
+            static fn (McpServer $server): mixed => $server->get('tool'),
+            static fn (McpServer $server): mixed => $server->execute(new ToolCall('call_1', 'tool', [])),
+            static fn (McpServer $server): mixed => $server->callTool('tool', []),
+        ] as $access) {
+            $server = new McpServer(transport: $this->createTransport(
+                requestResponses: [$this->initResponses()[0], $this->jsonRpcResult(['tools' => $tools])],
+                notifyCount: 1,
+            ));
+            $failure = null;
+
+            try {
+                $access($server);
+            } catch (Throwable $caught) {
+                $failure = $caught;
+            }
+
+            $this->assertInstanceOf(RuntimeException::class, $failure);
+            $this->assertSame('MCP server returned an invalid tool definition.', $failure->getMessage());
+        }
+    }
+
+    public function testToolWithoutDescriptionOrSchemaIsAccepted(): void
+    {
+        $server = $this->createInitializedServer(tools: [
+            ['name' => 'bare'],
+            ['name' => 'nulls', 'description' => null, 'inputSchema' => null],
+        ]);
+
+        $this->assertSame(2, $server->count());
+        $this->assertSame('', $server->get('nulls')->getDescription());
+        $this->assertSame([], $server->get('bare')->getParameters());
+    }
+
+    #[TestWith([['capabilities' => 'tools']])]
+    #[TestWith([['capabilities' => true]])]
+    #[TestWith([['serverInfo' => 'TestServer']])]
+    #[TestWith([['capabilities' => [], 'serverInfo' => 1]])]
+    public function testMalformedInitializeResultIsRejected(array $result): void
+    {
+        // The handshake stops there: no notification and no tools/list request.
+        $server = new McpServer(transport: $this->createTransport(
+            requestResponses: [$this->jsonRpcResult(['protocolVersion' => '2025-03-26'] + $result)],
+        ));
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('MCP server returned an invalid initialize result.');
+        $server->count();
+    }
+
+    public function testInitializeResultWithoutCapabilitiesOrServerInfoIsAccepted(): void
+    {
+        $server = new McpServer(transport: $this->createTransport(
+            requestResponses: [
+                $this->jsonRpcResult(['protocolVersion' => '2025-03-26', 'capabilities' => null]),
+                $this->jsonRpcResult(['tools' => []]),
+            ],
+            notifyCount: 1,
+        ));
+
+        $this->assertSame(0, $server->count());
+        $this->assertSame([], $server->getServerCapabilities());
+        $this->assertSame([], $server->getServerInfo());
+    }
+
     public function testGetNonExistentToolThrowsException(): void
     {
         $server = $this->createInitializedServer(tools: [
@@ -602,6 +689,22 @@ class McpServerTest extends TestCase
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('MCP tool "failing" execution error: API rate limit exceeded');
         $server->callTool('failing', []);
+    }
+
+    #[TestWith(['text'])]
+    #[TestWith([['text']])]
+    #[TestWith([[['type' => 'text', 'text' => ['nested']]]])]
+    public function testCallToolRejectsAMalformedResult(mixed $content): void
+    {
+        $server = $this->createInitializedServer(
+            tools: [['name' => 'odd', 'description' => 'Odd', 'inputSchema' => []]],
+            extraRequestResponses: [$this->jsonRpcResult(['content' => $content])],
+        );
+        $server->initialize();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('MCP server returned an invalid tool result.');
+        $server->callTool('odd', []);
     }
 
     public function testCallToolSendsCorrectJsonRpc(): void
@@ -993,12 +1096,16 @@ class McpServerTest extends TestCase
         );
         $server = new McpServer(new HttpStreamable('https://mcp.example.com/mcp', $client));
 
+        $failure = null;
+
         try {
             $server->initialize();
-            $this->fail('The failed notification must be reported.');
-        } catch (RuntimeException $exception) {
-            $this->assertStringContainsString('MCP HTTP error (500', $exception->getMessage());
+        } catch (RuntimeException $caught) {
+            $failure = $caught;
         }
+
+        $this->assertInstanceOf(RuntimeException::class, $failure);
+        $this->assertStringContainsString('MCP HTTP error (500', $failure->getMessage());
         $this->assertSame(['POST', 'POST', 'DELETE'], $methods);
         $this->assertNull($server->getSessionId());
     }

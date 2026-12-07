@@ -11,7 +11,7 @@ use ByCerfrance\LlmApiLib\Chat\ChatResponse;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\ToolChoice;
@@ -25,6 +25,7 @@ use ByCerfrance\LlmApiLib\Payload\ModelChatBuilder;
 use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
 use ByCerfrance\LlmApiLib\Provider\FailoverProvider;
+use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
@@ -60,7 +61,7 @@ use RuntimeException;
 #[UsesClass(ChatRequest::class)]
 #[UsesClass(Conversation::class)]
 #[UsesClass(Message::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(UserMessage::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(Model::class)]
@@ -72,6 +73,7 @@ use RuntimeException;
 #[UsesClass(ChatContentBuilder::class)]
 #[UsesClass(Generic::class)]
 #[UsesClass(FailoverProvider::class)]
+#[UsesClass(FailureKind::class)]
 #[UsesClass(ProviderChatRequest::class)]
 #[UsesClass(ProviderException::class)]
 #[UsesClass(AbstractTool::class)]
@@ -135,11 +137,26 @@ class OpenAiCompatibleToolsTest extends TestCase
     #[DataProvider('malformedArguments')]
     public function testMalformedArgumentsNeverExecute(string $arguments): void
     {
-        $tool = new Tool('calculate', 'Calculate', [], fn (): never => $this->fail('Malformed JSON must never execute.'));
+        // The tool executor would turn a failure of the callback into another RuntimeException: count the executions.
+        $executions = 0;
+        $tool = new Tool('calculate', 'Calculate', [], function () use (&$executions): string {
+            $executions++;
+
+            return 'done';
+        });
         $requests = [];
         $chat = $this->chat([$this->toolTurn([['one', $arguments]])], $requests);
-        $this->expectException(RuntimeException::class);
-        $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
+        $failure = null;
+
+        try {
+            $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
+        } catch (RuntimeException $caught) {
+            $failure = $caught;
+        }
+
+        $this->assertInstanceOf(ProviderException::class, $failure);
+        $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+        $this->assertSame(0, $executions);
     }
 
     public function testDuplicateIdsInOneResponseAreRejectedBeforeAnyExecution(): void
@@ -165,8 +182,8 @@ class OpenAiCompatibleToolsTest extends TestCase
             ->complete(new ProviderChatRequest(new Model('tools'), new ChatRequest(new Conversation(['Calculate']))))
             ->getToolCalls();
 
-        $this->assertNull($calls[0]->additionalFields);
-        $this->assertSame(['extra_content' => $signature], $calls[1]->additionalFields);
+        $this->assertNull($calls[0]->getAdditionalFields());
+        $this->assertSame(['extra_content' => $signature], $calls[1]->getAdditionalFields());
     }
 
     public function testIndexedToolCallsContinueThroughFailover(): void

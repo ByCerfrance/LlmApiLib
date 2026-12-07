@@ -8,6 +8,7 @@ use ByCerfrance\LlmApiLib\Content\ContentInterface;
 use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
+use InvalidArgumentException;
 use Override;
 
 /**
@@ -20,18 +21,26 @@ readonly class AssistantMessage extends Message
 
     /**
      * @param string|ContentInterface|null $content
-     * @param ToolCall[] $toolCalls
+     * @param list<ToolCall> $toolCalls
+     *
+     * @throws InvalidArgumentException If $toolCalls is not a list of ToolCall values
      */
     public function __construct(
         string|ContentInterface|null $content = null,
         array $toolCalls = [],
     ) {
-        parent::__construct($content, RoleEnum::ASSISTANT);
+        parent::__construct($content, Role::ASSISTANT);
 
-        $this->toolCalls = array_values(array_filter(
-            $toolCalls,
-            fn ($v) => $v instanceof ToolCall,
-        ));
+        if (!array_is_list($toolCalls)) {
+            throw new InvalidArgumentException('Expected a list of ToolCall values.');
+        }
+
+        foreach ($toolCalls as $toolCall) {
+            if (!$toolCall instanceof ToolCall) {
+                throw new InvalidArgumentException('Expected ToolCall values.');
+            }
+        }
+        $this->toolCalls = $toolCalls;
     }
 
     /**

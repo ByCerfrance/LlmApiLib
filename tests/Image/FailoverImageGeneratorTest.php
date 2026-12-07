@@ -79,12 +79,15 @@ class FailoverImageGeneratorTest extends TestCase
         $first = self::generator('first', $failure);
         $second = self::generator('second');
 
+        $thrown = null;
+
         try {
             (new FailoverImageGenerator($first, $second))->generate('Draw');
-            $this->fail('A non-transient failure must be rethrown.');
-        } catch (Throwable $thrown) {
-            $this->assertSame($failure, $thrown);
+        } catch (Throwable $caught) {
+            $thrown = $caught;
         }
+
+        $this->assertSame($failure, $thrown);
         $this->assertSame(1, $first->calls);
         $this->assertSame(0, $second->calls);
     }

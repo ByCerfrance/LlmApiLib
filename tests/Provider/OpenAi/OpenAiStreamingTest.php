@@ -11,7 +11,7 @@ use ByCerfrance\LlmApiLib\Chat\ChatResponse;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\Guard\GuardException;
@@ -71,6 +71,7 @@ use ByCerfrance\LlmApiLib\Usage\Pricing\Cost;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use ByCerfrance\LlmApiLib\Usage\UsageAccumulator;
+use ByCerfrance\LlmApiLib\Usage\UsageBoundary;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use ByCerfrance\LlmApiLib\Usage\UsageComposite;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
@@ -124,7 +125,7 @@ use RuntimeException;
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(UserMessage::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(FinishReason::class)]
 #[UsesClass(ServiceTier::class)]
 #[UsesClass(NullContent::class)]
@@ -148,13 +149,14 @@ use RuntimeException;
 #[UsesClass(Measurement::class)]
 #[UsesClass(UsageRecord::class)]
 #[UsesClass(UsageCollector::class)]
+#[UsesClass(UsageBoundary::class)]
 #[UsesClass(UsageAccumulator::class)]
 #[UsesClass(UsageComposite::class)]
 #[UsesClass(UsageSnapshot::class)]
 #[UsesClass(UsageTotal::class)]
 #[UsesClass(JsonTransport::class)]
 #[UsesClass(OpenAiChatBuilder::class)]
-class StreamingOpenAiTest extends TestCase
+class OpenAiStreamingTest extends TestCase
 {
     public function testProgressiveTextAndFinalUsageAreAssembled(): void
     {

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace ByCerfrance\LlmApiLib\Tests\Content;
 
 use ByCerfrance\LlmApiLib\Content\InputAudioContent;

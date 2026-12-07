@@ -61,13 +61,17 @@ class SseTransportTest extends TestCase
             $stream = new ChunkTransport([$response]);
             $transport = new HttpStreamable('https://example.test/mcp', $this->createStub(ClientInterface::class), streamingTransport: $stream);
 
+            $failure = null;
+
             try {
                 $transport->request('{"jsonrpc":"2.0","id":1,"method":"tools/call"}');
-                $this->fail('Expected failure.');
-            } catch (RuntimeException) {
-                $this->assertTrue($response->closed);
-                $this->assertCount(1, $stream->requests);
+            } catch (RuntimeException $caught) {
+                $failure = $caught;
             }
+
+            $this->assertInstanceOf(RuntimeException::class, $failure);
+            $this->assertTrue($response->closed);
+            $this->assertCount(1, $stream->requests);
         }
     }
 
@@ -111,13 +115,17 @@ class SseTransportTest extends TestCase
         $transport = new HttpStreamable('https://example.test/mcp', $this->createStub(ClientInterface::class), streamingTransport: new ChunkTransport([$first, $expired]));
         $transport->request('{"jsonrpc":"2.0","id":1,"method":"tools/list"}');
 
+        $failure = null;
+
         try {
             $transport->request('{"jsonrpc":"2.0","id":2,"method":"tools/list"}');
-            $this->fail('Expected expiration.');
-        } catch (RuntimeException) {
-            $this->assertNull($transport->getSessionId());
-            $this->assertTrue($expired->closed);
+        } catch (RuntimeException $caught) {
+            $failure = $caught;
         }
+
+        $this->assertInstanceOf(RuntimeException::class, $failure);
+        $this->assertNull($transport->getSessionId());
+        $this->assertTrue($expired->closed);
     }
 
     public function testUnsupportedNegotiationAndServerRequestsCloseTheStream(): void
@@ -129,12 +137,16 @@ class SseTransportTest extends TestCase
             $response = new ChunkResponse(['data: ' . json_encode($message, JSON_THROW_ON_ERROR) . "\n\n"]);
             $transport = new HttpStreamable('https://example.test/mcp', $this->createStub(ClientInterface::class), streamingTransport: new ChunkTransport([$response]));
 
+            $failure = null;
+
             try {
                 $transport->request('{"jsonrpc":"2.0","id":1,"method":"initialize"}');
-                $this->fail('Unsupported protocol behavior must fail.');
-            } catch (RuntimeException) {
-                $this->assertTrue($response->closed);
+            } catch (RuntimeException $caught) {
+                $failure = $caught;
             }
+
+            $this->assertInstanceOf(RuntimeException::class, $failure);
+            $this->assertTrue($response->closed);
         }
     }
 }

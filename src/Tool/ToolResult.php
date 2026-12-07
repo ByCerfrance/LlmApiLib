@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Tool;
 
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\MessageInterface;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Content\ContentInterface;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
@@ -65,9 +65,9 @@ readonly class ToolResult implements MessageInterface
     }
 
     #[Override]
-    public function getRole(): RoleEnum
+    public function getRole(): Role
     {
-        return RoleEnum::TOOL;
+        return Role::TOOL;
     }
 
     #[Override]

@@ -2,15 +2,16 @@
 
 declare(strict_types=1);
 
-namespace ByCerfrance\LlmApiLib\Tests\Provider\Google;
+namespace ByCerfrance\LlmApiLib\Tests\Provider\Mistral;
 
 use ByCerfrance\LlmApiLib\Chat\ChatRequest;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
-use ByCerfrance\LlmApiLib\Chat\Conversation\Message\RoleEnum;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Role;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
 use ByCerfrance\LlmApiLib\Chat\FinishReason;
+use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
 use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
@@ -20,9 +21,10 @@ use ByCerfrance\LlmApiLib\Payload\ChatPayload;
 use ByCerfrance\LlmApiLib\Payload\ModelChatBuilder;
 use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
 use ByCerfrance\LlmApiLib\Provider\ChatResult;
-use ByCerfrance\LlmApiLib\Provider\Google\Google;
-use ByCerfrance\LlmApiLib\Provider\Google\GoogleChatBuilder;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
+use ByCerfrance\LlmApiLib\Provider\Mistral\Mistral;
+use ByCerfrance\LlmApiLib\Provider\Mistral\MistralChatBuilder;
+use ByCerfrance\LlmApiLib\Provider\Mistral\MistralReasoningBuilder;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
@@ -41,12 +43,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Http\Client\ClientInterface;
 
-#[CoversClass(Google::class)]
+#[CoversClass(Mistral::class)]
 #[UsesClass(ChatRequest::class)]
 #[UsesClass(Conversation::class)]
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(Message::class)]
-#[UsesClass(RoleEnum::class)]
+#[UsesClass(Role::class)]
 #[UsesClass(UserMessage::class)]
 #[UsesClass(FinishReason::class)]
 #[UsesClass(StreamControl::class)]
@@ -68,62 +70,65 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
 #[UsesClass(TokenUsage::class)]
-#[UsesClass(GoogleChatBuilder::class)]
-class StreamingGoogleTest extends StreamingOpenAiCompatibleTestCase
+#[UsesClass(MistralChatBuilder::class)]
+#[UsesClass(MistralReasoningBuilder::class)]
+#[UsesClass(ReasoningEffort::class)]
+class MistralStreamingTest extends StreamingOpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client, StreamingTransportInterface $transport): StreamingChatProviderInterface
     {
-        return new Google('key', $client, streamingTransport: $transport);
+        return new Mistral('key', $client, streamingTransport: $transport);
     }
 
     protected function getEndpoint(): string
     {
-        return 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+        return 'https://api.mistral.ai/v1/chat/completions';
     }
 
     protected function getExpectedId(): string
     {
-        return 'Google';
+        return 'Mistral';
     }
 
-    public function testWholeToolCallsWithoutIndexAreKeptInOrder(): void
+    public function testReasoningChunksEmitOnlyTheAnswerAndTravelWithTheToolCall(): void
     {
-        $signature = ['google' => ['thought_signature' => 'opaque']];
         $transport = new ChunkTransport([new ChunkResponse([
-            $this->delta(['role' => 'assistant', 'tool_calls' => [
-                ['extra_content' => $signature, 'function' => ['arguments' => '{"a":1,"b":2}', 'name' => 'add'], 'id' => 'call_1', 'type' => 'function'],
-                ['function' => ['arguments' => '{"a":10,"b":20}', 'name' => 'add'], 'id' => 'call_2', 'type' => 'function'],
-            ]]),
-            $this->delta(['role' => 'assistant', 'tool_calls' => [
-                ['function' => ['arguments' => '{"a":5,"b":5}', 'name' => 'add'], 'id' => 'call_3', 'type' => 'function'],
-            ]]),
-            $this->delta(['role' => 'assistant'], 'stop'),
+            $this->delta(['role' => 'assistant', 'content' => '']),
+            $this->delta(['content' => [['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'I should ']], 'closed' => false]]]),
+            $this->delta(['content' => [['type' => 'text', 'text' => 'Add'], ['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'add.']], 'closed' => true]]]),
+            $this->delta(['content' => 'ing.']),
+            $this->delta(['tool_calls' => [['id' => 'q8xuqyyUM', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{"a":20,"b":22}'], 'index' => 0]]], 'tool_calls'),
+            "data: [DONE]\n\n",
+        ])]);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), $transport);
+
+        $events = $this->events($provider, new ChatRequest(new Conversation(['Add 20 and 22.']), maxTokens: 200, reasoningEffort: ReasoningEffort::HIGH));
+
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertSame(['Add', 'ing.'], [$events[0]->text, $events[1]->text]);
+        $result = end($events)->result;
+        $this->assertSame('Adding.', (string) $result->getMessage()->getContent());
+        $this->assertSame(
+            [['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'I should add.']]]],
+            $result->getToolCalls()[0]->getAdditionalFields()[MistralChatBuilder::REASONING_FIELD],
+        );
+        $body = json_decode((string) $transport->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(200, $body['max_tokens']);
+        $this->assertSame('high', $body['reasoning_effort']);
+    }
+
+    public function testReasoningOfATextAnswerIsDropped(): void
+    {
+        $transport = new ChunkTransport([new ChunkResponse([
+            $this->delta(['content' => [['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'private reasoning']]]]]),
+            $this->delta(['content' => '391'], 'stop'),
             "data: [DONE]\n\n",
         ])]);
 
         $events = $this->events($this->createProvider($this->createStub(ClientInterface::class), $transport));
 
-        $this->assertSame([ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
-        $this->assertSame([0, 1, 2], [$events[0]->toolIndex, $events[1]->toolIndex, $events[2]->toolIndex]);
-        $calls = end($events)->result->getToolCalls();
-        $this->assertSame(['call_1', 'call_2', 'call_3'], array_column($calls, 'id'));
-        $this->assertSame(['a' => 10, 'b' => 20], $calls[1]->arguments);
-        $this->assertSame(['extra_content' => $signature], $calls[0]->additionalFields);
-    }
-
-    public function testThinkingTokensAreCountedAsOutput(): void
-    {
-        $transport = new ChunkTransport([new ChunkResponse([
-            $this->delta(['role' => 'assistant', 'content' => 'Answer'], 'stop'),
-            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":13,\"completion_tokens\":3,\"total_tokens\":85}}\n\n",
-            "data: [DONE]\n\n",
-        ])]);
-
-        $events = $this->events($this->createProvider($this->createStub(ClientInterface::class), $transport));
-
-        $usage = end($events)->result->getUsage();
-        $this->assertSame(13, $usage->getPromptTokens());
-        $this->assertSame(72, $usage->getCompletionTokens());
-        $this->assertSame(85, $usage->getTotalTokens());
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertSame('391', (string) end($events)->result->getMessage()->getContent());
+        $this->assertSame([], end($events)->result->getToolCalls());
     }
 }

@@ -125,6 +125,9 @@ continuous block with no blank lines between groups. This is enforced by EditorC
   $request->withMaxTokens(2000)->withTemperature(0.7);
   ```
 - Only classes that manage internal state (e.g., `UsageCollector`, `McpServer`) are non-readonly.
+- Classes expose their state through getters. The only classes with public readonly properties are the event
+  objects `ChatEvent`, `ProviderStreamEvent`, `ExecutionEvent` and `SseEvent`, and the pure records `Measurement`,
+  `Pricing`, `UnitPricing`, `Cost` and `BuildContext`.
 
 ### Error Handling
 
@@ -171,7 +174,8 @@ The codebase uses modern PHP extensively. Maintain consistency with:
   the conformance checks shared by OpenAI-compatible providers).
 - Provider-specific tests live with their module (e.g. `tests/Provider/Mistral`). Core tests never use a provider
   implementation: use the doubles in `tests/Fixture` (`ScriptedChatProvider`, `ScriptedStreamingProvider`).
-- Test file naming: `{ClassName}Test.php`.
+- Test file naming: `{ClassName}Test.php`, or `{ClassName}{Aspect}Test.php` when one class has several test files
+  (e.g. `OpenAiStreamingTest.php`).
 - Test method naming: `testMethodName()` or `testMethodNameWithCondition()` (camelCase).
 - Use PHPUnit 12 attributes: `#[CoversClass(Foo::class)]`, `#[UsesClass(Bar::class)]`.
 - Use `$this->createMock()` and `$this->createStub()` for test doubles.
@@ -191,7 +195,7 @@ Rules:
   - Classes instantiated transitively by the code under test (e.g., `Message` constructor creates
     `TextContent` from a string, OpenAI-compatible providers create a `JsonTransport`)
   - Parent classes of instantiated classes (e.g., `AbstractTool` when instantiating `Tool`)
-  - Enums used during execution (e.g., `RoleEnum`, `Capability`)
+  - Enums used during execution (e.g., `Role`, `Capability`)
   - Builders and helpers called by the code under test (e.g., `PayloadBuilder` called by a provider)
 
 When adding a new test or modifying existing code, trace the execution path and ensure all touched

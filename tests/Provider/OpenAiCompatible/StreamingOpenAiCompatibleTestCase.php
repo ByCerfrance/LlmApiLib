@@ -56,8 +56,8 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
         $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
         $result = end($events)->result;
         $this->assertSame('Hello', (string) $result->getMessage()->getContent());
-        $this->assertSame('add', $result->getToolCalls()[0]->name);
-        $this->assertSame(['a' => 1], $result->getToolCalls()[0]->arguments);
+        $this->assertSame('add', $result->getToolCalls()[0]->getName());
+        $this->assertSame(['a' => 1], $result->getToolCalls()[0]->getArguments());
         $this->assertSame(15, $result->getUsage()->getTotalTokens());
         $this->assertSame('actual', $result->getModelName());
         $this->assertSame('req-1', $result->getRequestId());
@@ -200,7 +200,7 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
         $events = $this->events($provider);
 
         $this->assertSame([ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
-        $this->assertSame(['a' => 1], $events[0]->result->getToolCalls()[0]->arguments);
+        $this->assertSame(['a' => 1], $events[0]->result->getToolCalls()[0]->getArguments());
         $this->assertTrue($response->closed);
     }
 
@@ -296,6 +296,60 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
             $this->assertSame($this->getExpectedId(), $failure->getProviderId());
             $this->assertTrue($response->closed);
         }
+    }
+
+    #[DataProvider('errorEvents')]
+    public function testErrorBodyWithASuccessfulStatusIsTheSameFailureSynchronousAndInOnePiece(string $error, FailureKind $kind, ?string $reason, ?string $parameter, ?FinishReason $finishReason): void
+    {
+        $body = '{"error":' . $error . ',"usage":{"prompt_tokens":10,"completion_tokens":0,"total_tokens":10}}';
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response($body, 200, ['x-request-id' => 'req-6']));
+        $response = new ChunkResponse([$body], headers: ['content-type' => 'application/json', 'x-request-id' => 'req-6']);
+        $provider = $this->createProvider($client, new ChunkTransport([$response]));
+        $failures = [];
+
+        foreach ([
+            fn (): mixed => $provider->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Hi'])))),
+            fn (): mixed => $this->events($provider),
+        ] as $call) {
+            try {
+                $call();
+            } catch (ProviderException $failure) {
+                $failures[] = $failure;
+            }
+        }
+
+        $this->assertCount(2, $failures);
+        $this->assertTrue($response->closed);
+
+        foreach ($failures as $failure) {
+            $this->assertSame($kind, $failure->getKind());
+            $this->assertSame($reason, $failure->getProviderReason());
+            $this->assertSame($parameter, $failure->getProviderParameter());
+            $this->assertSame($finishReason, $failure->getFinishReason());
+            $this->assertSame(
+                sprintf('Provider "%s" reported an error%s.', $this->getExpectedId(), $reason === null ? '' : ' (' . $reason . ')'),
+                $failure->getMessage(),
+            );
+            $this->assertSame(0, $failure->getCode());
+            $this->assertNull($failure->getPrevious());
+            $this->assertSame(10, $failure->getReportedUsage()?->getTotalTokens());
+            $this->assertSame('req-6', $failure->getRequestId());
+            $this->assertSame($this->getExpectedId(), $failure->getProviderId());
+        }
+    }
+
+    public function testErrorFieldNextToChoicesDoesNotHideTheAnswer(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(
+            '{"error":{"code":"rate_limit_exceeded"},"choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}]}',
+        ));
+        $provider = $this->createProvider($client, new ChunkTransport([]));
+
+        $result = $provider->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Hi']))));
+
+        $this->assertSame('Answer', (string) $result->getMessage()->getContent());
     }
 
     public function testToolCallTurnWithoutTextIsTheSameStreamedAndSynchronous(): void

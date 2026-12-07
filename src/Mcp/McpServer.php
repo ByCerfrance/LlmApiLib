@@ -99,7 +99,7 @@ class McpServer extends AbstractLazyToolCollection
     #[Override]
     public function execute(ToolCall $call): ToolResult
     {
-        $tool = $this->get($call->name);
+        $tool = $this->get($call->getName());
 
         try {
             // Decoded as objects, the original JSON keeps nested empty objects from becoming arrays.
@@ -109,10 +109,10 @@ class McpServer extends AbstractLazyToolCollection
         }
 
         return new ToolResult(
-            toolCallId: $call->id,
+            toolCallId: $call->getId(),
             content: $this->requestToolCall(
                 $tool instanceof McpTool ? $tool->getOriginalName() : $tool->getName(),
-                $arguments instanceof stdClass ? $arguments : (object)$call->arguments,
+                $arguments instanceof stdClass ? $arguments : (object)$call->getArguments(),
             ),
         );
     }
@@ -176,8 +176,14 @@ class McpServer extends AbstractLazyToolCollection
             ],
         ]);
 
-        $this->serverCapabilities = $result['capabilities'] ?? [];
-        $this->serverInfo = $result['serverInfo'] ?? [];
+        $capabilities = $result['capabilities'] ?? [];
+        $serverInfo = $result['serverInfo'] ?? [];
+
+        if (!is_array($capabilities) || !is_array($serverInfo)) {
+            throw new RuntimeException('MCP server returned an invalid initialize result.');
+        }
+        $this->serverCapabilities = $capabilities;
+        $this->serverInfo = $serverInfo;
     }
 
     private static function clientVersion(): string
@@ -211,7 +217,18 @@ class McpServer extends AbstractLazyToolCollection
             $params = null !== $cursor ? ['cursor' => $cursor] : null;
             $result = $this->sendJsonRpc('tools/list', $params);
 
-            foreach ($result['tools'] ?? [] as $toolData) {
+            $tools = $result['tools'] ?? [];
+
+            if (!is_array($tools)) {
+                throw new RuntimeException('MCP server returned an invalid tool definition.');
+            }
+
+            foreach ($tools as $toolData) {
+                // A missing description or schema is accepted; a value of another type is not.
+                if (!is_array($toolData) || !is_string($toolData['name'] ?? null)
+                    || !is_string($toolData['description'] ?? '') || !is_array($toolData['inputSchema'] ?? [])) {
+                    throw new RuntimeException('MCP server returned an invalid tool definition.');
+                }
                 $name = ToolName::sanitize($toolData['name']);
 
                 if (isset($this->tools[$name])) {
@@ -347,17 +364,30 @@ class McpServer extends AbstractLazyToolCollection
     /**
      * Extract text content from MCP tool result content array.
      *
-     * @param array $content MCP content array [{type, text}, ...]
+     * @param mixed $content MCP content array [{type, text}, ...], as received from the server
      *
      * @return string Concatenated text from all text content items
+     * @throws RuntimeException When the content is not a list of content items
      */
-    private function extractTextFromContent(array $content): string
+    private function extractTextFromContent(mixed $content): string
     {
+        if (!is_array($content)) {
+            throw new RuntimeException('MCP server returned an invalid tool result.');
+        }
         $texts = [];
 
         foreach ($content as $item) {
+            if (!is_array($item)) {
+                throw new RuntimeException('MCP server returned an invalid tool result.');
+            }
+
             if (($item['type'] ?? null) === 'text') {
-                $texts[] = $item['text'] ?? '';
+                $text = $item['text'] ?? '';
+
+                if (!is_string($text)) {
+                    throw new RuntimeException('MCP server returned an invalid tool result.');
+                }
+                $texts[] = $text;
             }
         }
 

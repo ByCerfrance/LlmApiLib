@@ -13,9 +13,9 @@ interface MessageInterface extends CapabilityRequirementInterface, JsonSerializa
     /**
      * Get role of message.
      *
-     * @return RoleEnum
+     * @return Role
      */
-    public function getRole(): RoleEnum;
+    public function getRole(): Role;
 
     /**
      * Get message content.

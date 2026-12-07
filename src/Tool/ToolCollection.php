@@ -46,16 +46,16 @@ readonly class ToolCollection implements ToolCollectionInterface
     #[Override]
     public function execute(ToolCall $call): ToolResult
     {
-        $tool = $this->get($call->name);
-        $result = $tool->execute($call->arguments);
+        $tool = $this->get($call->getName());
+        $result = $tool->execute($call->getArguments());
 
         // A callback never receives the call ID, so the ID of its result cannot be trusted.
         if ($result instanceof ToolResult) {
-            return new ToolResult($call->id, $result->getContent());
+            return new ToolResult($call->getId(), $result->getContent());
         }
 
         return new ToolResult(
-            toolCallId: $call->id,
+            toolCallId: $call->getId(),
             content: match (true) {
                 is_string($result), is_array($result), $result instanceof ContentInterface => $result,
                 is_scalar($result), $result === null, $result instanceof stdClass, $result instanceof JsonSerializable => new JsonContent($result),

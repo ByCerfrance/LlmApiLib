@@ -10,6 +10,7 @@ use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Observation\UsageObserver;
 use ByCerfrance\LlmApiLib\Provider\ObservedProvider;
 use ByCerfrance\LlmApiLib\Provider\OpenAi\OpenAi;
+use ByCerfrance\LlmApiLib\Usage\Measurement;
 use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
 use ByCerfrance\LlmApiLib\Usage\UsageCollector;
 use Override;
@@ -33,7 +34,7 @@ $chat = new Chat(new ObservedProvider(new OpenAi('unused-demo-key', $client), ne
 $first = $chat->chat('First call');
 $snapshot = $collector->snapshot();
 $chat->chat('Second call');
-echo 'First snapshot tokens: ' . $snapshot->get('total', 'token')->getValue() . PHP_EOL;
-echo 'Current tokens: ' . $collector->snapshot()->get('total', 'token')->getValue() . PHP_EOL;
+echo 'First snapshot tokens: ' . $snapshot->get(Measurement::TOTAL, Measurement::UNIT_TOKEN)->getValue() . PHP_EOL;
+echo 'Current tokens: ' . $collector->snapshot()->get(Measurement::TOTAL, Measurement::UNIT_TOKEN)->getValue() . PHP_EOL;
 $cost = $pricing->estimate($first->getUsage());
 echo 'First call estimated cost: ' . $cost->amount . ' ' . $cost->currency . PHP_EOL;
