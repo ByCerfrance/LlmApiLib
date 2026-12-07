@@ -29,14 +29,7 @@ readonly class ToolCollection implements ToolCollectionInterface
         $this->tools = $indexed;
     }
 
-    /**
-     * Get tool by name.
-     *
-     * @param string $name
-     *
-     * @return ToolInterface
-     * @throws RuntimeException If tool not found
-     */
+    #[Override]
     public function get(string $name): ToolInterface
     {
         return $this->tools[$name] ?? throw new RuntimeException(
@@ -44,37 +37,25 @@ readonly class ToolCollection implements ToolCollectionInterface
         );
     }
 
-    /**
-     * Check if tool exists.
-     *
-     * @param string $name
-     *
-     * @return bool
-     */
+    #[Override]
     public function has(string $name): bool
     {
         return isset($this->tools[$name]);
     }
 
-    /**
-     * Execute a tool call.
-     *
-     * @param ToolCall $toolCall
-     *
-     * @return ToolResult
-     */
-    public function execute(ToolCall $toolCall): ToolResult
+    #[Override]
+    public function execute(ToolCall $call): ToolResult
     {
-        $tool = $this->get($toolCall->name);
-        $result = $tool->execute($toolCall->arguments);
+        $tool = $this->get($call->name);
+        $result = $tool->execute($call->arguments);
 
         // A callback never receives the call ID, so the ID of its result cannot be trusted.
         if ($result instanceof ToolResult) {
-            return new ToolResult($toolCall->id, $result->getContent());
+            return new ToolResult($call->id, $result->getContent());
         }
 
         return new ToolResult(
-            toolCallId: $toolCall->id,
+            toolCallId: $call->id,
             content: match (true) {
                 is_string($result), is_array($result), $result instanceof ContentInterface => $result,
                 is_scalar($result), $result === null, $result instanceof stdClass, $result instanceof JsonSerializable => new JsonContent($result),

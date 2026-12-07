@@ -30,7 +30,9 @@ readonly class ToolCall implements JsonSerializable
     }
 
     /**
-     * Create from API response array.
+     * Create from an OpenAI-compatible "tool_calls" entry.
+     *
+     * @internal Wire parser used by the providers.
      *
      * @param array $data
      *

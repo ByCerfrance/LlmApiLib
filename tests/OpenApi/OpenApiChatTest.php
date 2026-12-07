@@ -26,6 +26,7 @@ use ByCerfrance\LlmApiLib\Tool\InvocationRegistry;
 use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
+use ByCerfrance\LlmApiLib\Tool\ToolName;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
@@ -60,6 +61,7 @@ use Psr\Http\Message\ResponseInterface;
 #[UsesClass(JsonSchemaArgumentsValidator::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(ToolExecutor::class)]
+#[UsesClass(ToolName::class)]
 #[UsesClass(ToolResult::class)]
 #[UsesClass(ToolSchema::class)]
 #[UsesClass(TokenUsage::class)]

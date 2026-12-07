@@ -16,6 +16,8 @@ use Override;
 readonly class OpenApiTool extends AbstractTool
 {
     /**
+     * @internal Built by OpenApi when it reads the specification.
+     *
      * @param string $name Tool name derived from the operationId of the OpenAPI spec
      * @param string $description summary or description from the OpenAPI spec
      * @param array $parameters Unified JSON Schema for all parameters (path, query, header, body merged)

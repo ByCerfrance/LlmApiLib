@@ -94,7 +94,8 @@ class ToolCollectionTest extends TestCase
             arguments: ['a' => 6, 'b' => 7],
         );
 
-        $result = $collection->execute($toolCall);
+        // The parameter name is part of the API: it is the same as in ToolExecutor and the validators.
+        $result = $collection->execute(call: $toolCall);
 
         $this->assertInstanceOf(ToolResult::class, $result);
         $this->assertSame('call_123', $result->getToolCallId());

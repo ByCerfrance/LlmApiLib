@@ -12,14 +12,19 @@ use ByCerfrance\LlmApiLib\Tool\AbstractTool;
 use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolCollectionInterface;
+use ByCerfrance\LlmApiLib\Tool\ToolName;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use cebe\openapi\spec\OpenApi as OpenApiSpec;
+use Closure;
+use Exception;
 use InvalidArgumentException;
+use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Client\ClientExceptionInterface;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -35,6 +40,7 @@ use SensitiveParameter;
 #[UsesClass(AbstractTool::class)]
 #[UsesClass(JsonSchemaArgumentsValidator::class)]
 #[UsesClass(ToolCall::class)]
+#[UsesClass(ToolName::class)]
 #[UsesClass(ToolResult::class)]
 #[UsesClass(ToolSchema::class)]
 class OpenApiTest extends TestCase
@@ -575,6 +581,57 @@ class OpenApiTest extends TestCase
         $openApi->callOperation('listPets', []);
     }
 
+    public function testClientFailureIsWrapped(): void
+    {
+        // A PSR-18 failure that is not a RuntimeException, with a message that must not surface.
+        $failure = new class ('Could not connect to https://api.example.com/pets?token=secret') extends Exception implements ClientExceptionInterface {
+        };
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willThrowException($failure);
+        $spec = $this->createSpec([
+            '/pets' => ['get' => ['operationId' => 'listPets', 'responses' => ['200' => ['description' => 'ok']]]],
+        ]);
+        $openApi = new OpenApi(spec: $spec, client: $client);
+
+        try {
+            $openApi->callOperation('listPets', []);
+            $this->fail('A client failure must surface.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('OpenAPI request failed for operation "listPets".', $exception->getMessage());
+            $this->assertSame($failure, $exception->getPrevious());
+        }
+    }
+
+    public static function provideUnencodableCalls(): iterable
+    {
+        yield 'direct call' => [static fn (OpenApi $openApi) => $openApi->callOperation('createSearch', ['score' => INF])];
+        yield 'tool call' => [static fn (OpenApi $openApi) => $openApi->execute(new ToolCall('call_1', 'createSearch', ['score' => INF]))];
+    }
+
+    #[DataProvider('provideUnencodableCalls')]
+    public function testArgumentsThatCannotBeEncodedThrowBeforeAnyRequest(Closure $call): void
+    {
+        $spec = $this->createSpec([
+            '/searches' => [
+                'post' => [
+                    'operationId' => 'createSearch',
+                    'requestBody' => $this->createJsonBody(['type' => 'object', 'properties' => ['score' => ['type' => 'number']]]),
+                    'responses' => ['200' => ['description' => 'ok']],
+                ],
+            ],
+        ]);
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+
+        try {
+            $call(new OpenApi(spec: $spec, client: $client));
+            $this->fail('Arguments that are not JSON encodable must be rejected.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Arguments of OpenAPI operation "createSearch" cannot be encoded as JSON.', $exception->getMessage());
+            $this->assertInstanceOf(JsonException::class, $exception->getPrevious());
+        }
+    }
+
     public function testGetNonExistentToolThrowsException(): void
     {
         $spec = $this->createSpec([
@@ -623,7 +680,7 @@ class OpenApiTest extends TestCase
         $openApi = new OpenApi(spec: $spec, client: $client);
 
         $toolCall = new ToolCall(id: 'call_123', name: 'getPet', arguments: ['petId' => 42]);
-        $result = $openApi->execute($toolCall);
+        $result = $openApi->execute(call: $toolCall);
 
         $this->assertInstanceOf(ToolResult::class, $result);
         $this->assertSame('call_123', $result->getToolCallId());

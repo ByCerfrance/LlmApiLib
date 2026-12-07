@@ -10,6 +10,7 @@ use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkResponse;
 use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\ChunkTransport;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
 use ByCerfrance\LlmApiLib\Transport\SseEvent;
+use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -67,6 +68,39 @@ class SseTransportTest extends TestCase
                 $this->assertTrue($response->closed);
                 $this->assertCount(1, $stream->requests);
             }
+        }
+    }
+
+    public function testInvalidJsonFromTheServerIsATransportFailure(): void
+    {
+        foreach ([
+            new ChunkResponse(["data: {not json\n\n"]),
+            new ChunkResponse(['{not json'], headers: ['content-type' => 'application/json']),
+        ] as $response) {
+            $transport = new HttpStreamable('https://example.test/mcp', $this->createStub(ClientInterface::class), streamingTransport: new ChunkTransport([$response]));
+
+            try {
+                $transport->request('{"jsonrpc":"2.0","id":1,"method":"tools/call"}');
+                $this->fail('Invalid JSON must be rejected.');
+            } catch (RuntimeException $exception) {
+                $this->assertSame('MCP server returned invalid JSON.', $exception->getMessage());
+                $this->assertInstanceOf(JsonException::class, $exception->getPrevious());
+                $this->assertTrue($response->closed);
+            }
+        }
+    }
+
+    public function testRequestThatIsNotJsonIsNotSent(): void
+    {
+        $stream = new ChunkTransport([]);
+        $transport = new HttpStreamable('https://example.test/mcp', $this->createStub(ClientInterface::class), streamingTransport: $stream);
+
+        try {
+            $transport->request('not json');
+            $this->fail('A request that is not JSON-RPC must be rejected.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Expected a JSON-RPC request with an ID.', $exception->getMessage());
+            $this->assertSame([], $stream->requests);
         }
     }
 

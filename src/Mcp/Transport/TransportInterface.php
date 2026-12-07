@@ -50,6 +50,8 @@ interface TransportInterface
      *
      * For HTTP Streamable transport, this sends an HTTP DELETE to terminate the session.
      * For stdio transport, this closes stdin and terminates the subprocess.
+     *
+     * @throws RuntimeException On transport error
      */
     public function close(): void;
 }

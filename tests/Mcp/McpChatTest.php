@@ -11,6 +11,7 @@ use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\AssistantMessage;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\Message;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Message\UserMessage;
+use ByCerfrance\LlmApiLib\Chat\InterruptedChatException;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Mcp\McpServer;
 use ByCerfrance\LlmApiLib\Mcp\McpTool;
@@ -26,12 +27,15 @@ use ByCerfrance\LlmApiLib\Tool\InvocationRegistry;
 use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
+use ByCerfrance\LlmApiLib\Tool\ToolName;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
+use JsonException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use stdClass;
 
 /**
@@ -47,6 +51,7 @@ use stdClass;
 #[UsesClass(AssistantMessage::class)]
 #[UsesClass(Message::class)]
 #[UsesClass(UserMessage::class)]
+#[UsesClass(InterruptedChatException::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(McpTool::class)]
 #[UsesClass(Model::class)]
@@ -57,6 +62,7 @@ use stdClass;
 #[UsesClass(JsonSchemaArgumentsValidator::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(ToolExecutor::class)]
+#[UsesClass(ToolName::class)]
 #[UsesClass(ToolResult::class)]
 #[UsesClass(ToolSchema::class)]
 #[UsesClass(TokenUsage::class)]
@@ -85,6 +91,26 @@ class McpChatTest extends TestCase
         (new Chat($provider, new Model('model')))->chat(new ChatRequest(new Conversation(['Calculate']), tools: new McpServer($transport)));
         $messages = iterator_to_array($provider->requests[1]->getRequest()->getConversation(), false);
         $this->assertSame('MCP result', (string) $messages[2]->getContent());
+    }
+
+    public function testDiscoveryFailureSurfacesFromChatAsARuntimeException(): void
+    {
+        $transport = $this->createStub(TransportInterface::class);
+        $transport->method('request')->willReturn('not json');
+        $provider = new ScriptedChatProvider([ScriptedChatProvider::toolTurn(new ToolCall('one', 'calculate', []))]);
+
+        try {
+            (new Chat($provider, new Model('model')))->chat(new ChatRequest(new Conversation(['Calculate']), tools: new McpServer($transport)));
+            $this->fail('A discovery failure must surface.');
+        } catch (RuntimeException $exception) {
+            $failure = $exception;
+
+            while ($failure->getPrevious() instanceof RuntimeException) {
+                $failure = $failure->getPrevious();
+            }
+            $this->assertSame('MCP server returned invalid JSON.', $failure->getMessage());
+            $this->assertInstanceOf(JsonException::class, $failure->getPrevious());
+        }
     }
 
     public function testChatCallsRenamedToolWithItsOriginalNameAndArguments(): void

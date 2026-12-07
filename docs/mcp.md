@@ -56,9 +56,11 @@ Expected output depends on your server: a tool count, possibly notifications, an
 
 ## JSON and SSE
 
-With a streaming transport, HttpStreamable accepts either application/json or text/event-stream. SSE events carry complete JSON-RPC messages. Notifications are delivered to the callback; the response with the matching request ID completes the call. These messages are not concatenated into one result.
+HttpStreamable accepts either application/json or text/event-stream as the answer to a request, with or without a streaming transport. SSE events carry complete JSON-RPC messages. Notifications are delivered to the callback; the response with the matching request ID completes the call. These messages are not concatenated into one result.
 
-The progressive path supports negotiated versions 2025-03-26 and 2025-06-18. It includes the negotiated protocol version and any session ID on subsequent requests. Notifications and shutdown use the supplied PSR-18 client. Without a streaming transport, the existing JSON-only path remains available.
+By default, without `streamingTransport`, requests go through the PSR-18 client and an SSE answer is read in one piece, once the client has received it entirely. Its notifications then reach the callback in order, just before the call returns, and the client's own timeout applies to the whole buffered answer. Pass a streaming transport, as above, to receive notifications as they arrive.
+
+The progressive path supports negotiated versions 2025-03-26 and 2025-06-18. It includes the negotiated protocol version and any session ID on subsequent requests. Notifications and shutdown use the supplied PSR-18 client. Without a streaming transport, the session ID is sent as well, but the protocol version is neither checked nor sent in a header.
 
 `CurlStreamingTransport` is the transport used for chat streaming. Its timeouts apply to each MCP request, and it does not reuse the proxy or TLS configuration of the PSR-18 client: see [Configure the streaming transport](streaming.md#configure-the-streaming-transport).
 
@@ -73,7 +75,17 @@ $tools = new FilteredToolCollection($server, include: ['get_weather', 'list_fiel
 $request = new ChatRequest(new Conversation([$prompt]), tools: $tools);
 ```
 
-Replace the names with tools your server actually provides. Filtering changes the collection exposed to the model, not the server itself.
+Filters use the exposed names, not the names listed by the server: a tool the server calls `files.delete` is filtered as `files_delete`. List the exposed names of your server to pick them:
+
+```php
+foreach ($server as $tool) {
+    echo $tool->getName() . PHP_EOL;
+}
+```
+
+A name that no tool can be exposed under, such as `files.delete`, is rejected with an `InvalidArgumentException` when the filter is built, instead of silently filtering nothing. A well-formed name that no tool has is accepted and matches nothing.
+
+Filtering changes the collection exposed to the model, not the server itself. If the model still calls a filtered-out tool, the call is handled as an unknown tool, according to the [tool error policy](tools.md#errors).
 
 | Argument | Effect |
 | --- | --- |

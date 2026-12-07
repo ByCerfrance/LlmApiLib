@@ -32,6 +32,7 @@ use ByCerfrance\LlmApiLib\Provider\ProviderChatRequestInterface;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Tests\Fixture\ScriptedChatProvider;
 use ByCerfrance\LlmApiLib\Tool\ChatTool;
+use ByCerfrance\LlmApiLib\Tool\FilteredToolCollection;
 use ByCerfrance\LlmApiLib\Tool\InvocationRegistry;
 use ByCerfrance\LlmApiLib\Tool\JsonSchemaArgumentsValidator;
 use ByCerfrance\LlmApiLib\Tool\Tool;
@@ -39,6 +40,8 @@ use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Tool\ToolCollection;
 use ByCerfrance\LlmApiLib\Tool\ToolErrorPolicy;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
+use ByCerfrance\LlmApiLib\Tool\ToolInterface;
+use ByCerfrance\LlmApiLib\Tool\ToolName;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Tool\ToolSchema;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
@@ -67,9 +70,11 @@ use RuntimeException;
 #[UsesClass(Model::class)]
 #[UsesClass(ChatResult::class)]
 #[UsesClass(ProviderChatRequest::class)]
+#[UsesClass(FilteredToolCollection::class)]
 #[UsesClass(Tool::class)]
 #[UsesClass(ToolCall::class)]
 #[UsesClass(ToolCollection::class)]
+#[UsesClass(ToolName::class)]
 #[UsesClass(ToolResult::class)]
 #[UsesClass(ToolSchema::class)]
 #[UsesClass(TokenUsage::class)]
@@ -181,6 +186,32 @@ class ToolsChatTest extends TestCase
         [$chat, $provider] = $this->chat([$this->toolTurn($this->call('missing')), $this->finalTurn()]);
         $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection(), toolErrorPolicy: ToolErrorPolicy::RETURN_ERROR));
         $this->assertSame('unknown_tool', $this->error($provider->requests[1], 2)['type']);
+    }
+
+    public function testFilteredOutToolIsReportedAsUnknownWithoutBeingExecuted(): void
+    {
+        [$chat, $provider] = $this->chat([$this->toolTurn($this->call('one')), $this->finalTurn()]);
+        $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: $this->filteredTools(), toolErrorPolicy: ToolErrorPolicy::RETURN_ERROR));
+
+        $this->assertSame(['type' => 'unknown_tool', 'message' => 'The requested tool is not available.'], $this->error($provider->requests[1], 2));
+        $this->assertSame(['other'], array_map(
+            static fn (ToolInterface $tool): string => $tool->getName(),
+            $provider->requests[0]->getRequest()->getTools()?->jsonSerialize() ?? [],
+        ));
+    }
+
+    public function testFilteredOutToolStopsTheChatUnderTheStopPolicy(): void
+    {
+        [$chat, $provider] = $this->chat([$this->toolTurn($this->call('one'))]);
+
+        try {
+            $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: $this->filteredTools()));
+            $this->fail('A filtered-out tool must stop the execution.');
+        } catch (InterruptedChatException $exception) {
+            $this->assertSame('Tool "calculate" failed (unknown_tool).', $exception->getMessage());
+            $this->assertSame('Tool "calculate" not found in collection', $exception->getPrevious()?->getMessage());
+            $this->assertCount(1, $provider->requests);
+        }
     }
 
     public function testToolFailureIsRecordedAndNotRepeated(): void
@@ -480,6 +511,18 @@ class ToolsChatTest extends TestCase
         $provider = new ScriptedChatProvider($script);
 
         return [new Chat($provider, new Model('tools'), registryFactory: $registryFactory), $provider];
+    }
+
+    /** The "calculate" tool that the scripted model calls is hidden by the filter. */
+    private function filteredTools(): FilteredToolCollection
+    {
+        return new FilteredToolCollection(
+            new ToolCollection(
+                new Tool('calculate', 'Calculate', [], fn (): never => $this->fail('A filtered-out tool must not execute.')),
+                new Tool('other', 'Other', [], static fn (): string => 'done'),
+            ),
+            exclude: ['calculate'],
+        );
     }
 
     private function call(string $id, string $arguments = '{}'): ToolCall
