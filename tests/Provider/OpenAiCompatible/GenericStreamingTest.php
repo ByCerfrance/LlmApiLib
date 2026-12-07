@@ -72,7 +72,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
 #[UsesClass(TokenUsage::class)]
-class StreamingGenericTest extends StreamingOpenAiCompatibleTestCase
+class GenericStreamingTest extends StreamingOpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client, StreamingTransportInterface $transport): StreamingChatProviderInterface
     {

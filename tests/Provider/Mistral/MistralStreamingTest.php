@@ -73,7 +73,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(MistralChatBuilder::class)]
 #[UsesClass(MistralReasoningBuilder::class)]
 #[UsesClass(ReasoningEffort::class)]
-class StreamingMistralTest extends StreamingOpenAiCompatibleTestCase
+class MistralStreamingTest extends StreamingOpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client, StreamingTransportInterface $transport): StreamingChatProviderInterface
     {

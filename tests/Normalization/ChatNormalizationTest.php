@@ -346,14 +346,17 @@ class ChatNormalizationTest extends TestCase
         $stream = (new StreamingChat($provider, new Model('model'), responseNormalizer: $normalizer))->stream('Question');
         $types = [];
 
+        $thrown = null;
+
         try {
             foreach ($stream as $event) {
                 $types[] = $event->type;
             }
-            self::fail('Expected the normalizer failure.');
-        } catch (RuntimeException $exception) {
-            self::assertSame($failure, $exception);
+        } catch (RuntimeException $caught) {
+            $thrown = $caught;
         }
+
+        self::assertSame($failure, $thrown);
         self::assertSame([ChatEventType::TEXT_DELTA], $types);
         self::assertSame(1, $provider->released);
     }

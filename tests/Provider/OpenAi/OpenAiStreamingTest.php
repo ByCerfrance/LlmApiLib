@@ -156,7 +156,7 @@ use RuntimeException;
 #[UsesClass(UsageTotal::class)]
 #[UsesClass(JsonTransport::class)]
 #[UsesClass(OpenAiChatBuilder::class)]
-class StreamingOpenAiTest extends TestCase
+class OpenAiStreamingTest extends TestCase
 {
     public function testProgressiveTextAndFinalUsageAreAssembled(): void
     {

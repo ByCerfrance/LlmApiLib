@@ -174,7 +174,8 @@ The codebase uses modern PHP extensively. Maintain consistency with:
   the conformance checks shared by OpenAI-compatible providers).
 - Provider-specific tests live with their module (e.g. `tests/Provider/Mistral`). Core tests never use a provider
   implementation: use the doubles in `tests/Fixture` (`ScriptedChatProvider`, `ScriptedStreamingProvider`).
-- Test file naming: `{ClassName}Test.php`.
+- Test file naming: `{ClassName}Test.php`, or `{ClassName}{Aspect}Test.php` when one class has several test files
+  (e.g. `OpenAiStreamingTest.php`).
 - Test method naming: `testMethodName()` or `testMethodNameWithCondition()` (camelCase).
 - Use PHPUnit 12 attributes: `#[CoversClass(Foo::class)]`, `#[UsesClass(Bar::class)]`.
 - Use `$this->createMock()` and `$this->createStub()` for test doubles.

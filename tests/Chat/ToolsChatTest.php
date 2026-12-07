@@ -363,13 +363,17 @@ class ToolsChatTest extends TestCase
         });
         [$chat] = $this->chat([$this->toolTurn($this->call('one', '{"n":1}')), $this->toolTurn($this->call('one', '{"n":2}'))]);
 
+        $failure = null;
+
         try {
             $chat->chat(new ChatRequest(new Conversation(['Calculate']), tools: new ToolCollection($tool)));
-            $this->fail('Changed arguments must not reuse an invocation ID.');
-        } catch (RuntimeException $exception) {
-            $this->assertStringContainsString('reused', $exception->getMessage());
-            $this->assertSame(1, $executions);
+        } catch (RuntimeException $caught) {
+            $failure = $caught;
         }
+
+        $this->assertInstanceOf(RuntimeException::class, $failure);
+        $this->assertStringContainsString('reused', $failure->getMessage());
+        $this->assertSame(1, $executions);
     }
 
     public function testTwoCallsInOneTurnExecuteSequentially(): void
@@ -491,12 +495,16 @@ class ToolsChatTest extends TestCase
         $registry = new InvocationRegistry();
         $call = new ToolCall('one', 'missing', []);
 
+        $failure = null;
+
         try {
             (new ToolExecutor(observer: $observer))->execute($call, new ToolCollection(), $registry, ToolErrorPolicy::STOP);
-            $this->fail('The stop policy must throw.');
-        } catch (RuntimeException $exception) {
-            $this->assertStringContainsString('unknown_tool', $exception->getMessage());
+        } catch (RuntimeException $caught) {
+            $failure = $caught;
         }
+
+        $this->assertInstanceOf(RuntimeException::class, $failure);
+        $this->assertStringContainsString('unknown_tool', $failure->getMessage());
         $this->assertSame([ExecutionPhase::TOOL_STARTED, ExecutionPhase::TOOL_FAILED], $phases);
         $this->assertNull($registry->get($call));
     }

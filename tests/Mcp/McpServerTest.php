@@ -1080,12 +1080,16 @@ class McpServerTest extends TestCase
         );
         $server = new McpServer(new HttpStreamable('https://mcp.example.com/mcp', $client));
 
+        $failure = null;
+
         try {
             $server->initialize();
-            $this->fail('The failed notification must be reported.');
-        } catch (RuntimeException $exception) {
-            $this->assertStringContainsString('MCP HTTP error (500', $exception->getMessage());
+        } catch (RuntimeException $caught) {
+            $failure = $caught;
         }
+
+        $this->assertInstanceOf(RuntimeException::class, $failure);
+        $this->assertStringContainsString('MCP HTTP error (500', $failure->getMessage());
         $this->assertSame(['POST', 'POST', 'DELETE'], $methods);
         $this->assertNull($server->getSessionId());
     }

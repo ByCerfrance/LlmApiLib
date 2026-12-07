@@ -340,13 +340,17 @@ class OpenAiCompatibleChatTest extends TestCase
         };
         $client->expects($this->once())->method('sendRequest')->willThrowException($failure);
 
+        $exception = null;
+
         try {
             (new Chat(new Generic('https://example.test/chat', 'key', $client), new Model('model')))->chat('Hi');
-            $this->fail('A transport failure must not produce a response.');
-        } catch (RuntimeException $exception) {
-            $this->assertSame($failure, $exception->getPrevious());
-            $this->assertStringNotContainsString('sensitive', $exception->getMessage());
+        } catch (RuntimeException $caught) {
+            $exception = $caught;
         }
+
+        $this->assertInstanceOf(ProviderException::class, $exception);
+        $this->assertSame($failure, $exception->getPrevious());
+        $this->assertStringNotContainsString('sensitive', $exception->getMessage());
     }
 
     public function testHttpFailureDoesNotExposeResponseBody(): void

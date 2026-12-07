@@ -69,7 +69,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(SseEvent::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(GoogleChatBuilder::class)]
-class StreamingGoogleTest extends StreamingOpenAiCompatibleTestCase
+class GoogleStreamingTest extends StreamingOpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client, StreamingTransportInterface $transport): StreamingChatProviderInterface
     {

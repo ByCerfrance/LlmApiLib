@@ -65,7 +65,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
 #[UsesClass(TokenUsage::class)]
-class StreamingOvhTest extends StreamingOpenAiCompatibleTestCase
+class OvhStreamingTest extends StreamingOpenAiCompatibleTestCase
 {
     protected function createProvider(ClientInterface $client, StreamingTransportInterface $transport): StreamingChatProviderInterface
     {
