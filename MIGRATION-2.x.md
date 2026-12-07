@@ -1,12 +1,12 @@
-# Migrating from 1.x to 2.0
+# Migration from 1.x to 2.0
 
-Version 2 separates three things that 1.x providers did at once:
+Version 2 divides the work of a 1.x provider into three objects:
 
-- a **provider** speaks one API (`OpenAi`, `Mistral`, `Google`, `Ovh`, `Generic`, `GoogleNative`);
-- a **model** describes what a model can do (`Model`);
-- a **chat** binds a provider to a model and runs conversations, including the tool loop (`Chat`).
+- A **provider** speaks to one API. The providers are `OpenAi`, `Mistral`, `Google`, `Ovh`, `Generic` and `GoogleNative`.
+- A **model** describes one model (`Model`).
+- A **chat** connects a provider to a model and runs conversations (`Chat`). The chat also runs the tool loop.
 
-Most of the migration follows from that. This guide goes through it in the order you will meet the changes. The [reference tables](#reference-tables) at the end list every renamed or removed symbol.
+Do the steps in the order of this guide. The [reference tables](#reference-tables) list each 1.x symbol that has a new name or that does not exist in 2.0.
 
 ## Before you start
 
@@ -14,14 +14,14 @@ Most of the migration follows from that. This guide goes through it in the order
 composer require bycerfrance/llm-api-lib:^2.0
 ```
 
-- The minimum PHP version does not change: 8.3.
-- Two runtime dependencies are added and installed by Composer: `opis/json-schema` (tool arguments are validated) and `psr/log`.
-- Streaming needs the `curl` extension. Nothing else needs a new extension.
-- 1.x stays available: its history is in [CHANGELOG-1.x.md](CHANGELOG-1.x.md).
+- The minimum PHP version stays 8.3.
+- Composer installs two new dependencies: `opis/json-schema` and `psr/log`.
+- Streaming uses the `curl` extension. No other new extension is necessary.
+- Version 1.x stays available. [CHANGELOG-1.x.md](CHANGELOG-1.x.md) contains its history.
 
-## 1. Build a chat instead of a provider with a model
+## 1. Connect a provider to a model with `Chat`
 
-In 1.x a provider owned its model and was itself the object you called. In 2.0 the provider only speaks the protocol; `Chat` binds it to a `Model`.
+In 1.x, a provider contained its model, and you called the provider. In 2.0, `Chat` connects a provider to a `Model`.
 
 ```php
 // 1.x
@@ -42,7 +42,7 @@ $provider = new OpenAi(apiKey: $apiKey, client: $httpClient);
 $chat = new Chat($provider, new Model('gpt-4o'));
 ```
 
-Provider constructors changed. Rewrite positional calls, or use named arguments.
+The order of the provider constructor arguments is different. Use named arguments, or use the new order:
 
 | | Arguments |
 | --- | --- |
@@ -50,15 +50,18 @@ Provider constructors changed. Rewrite positional calls, or use named arguments.
 | 2.0 `OpenAi`, `Mistral`, `Google`, `Ovh` | `apiKey, client, id, extraBody, logger, parameterPolicy, streamingTransport` |
 | 2.0 `Generic` | `uri` first, then the same arguments |
 
-- **Model and capabilities** move to `Model`. There is no `withModel()` on a request any more: a chat has one model. Use another `Chat`, or `ModelProvider` for a failover route.
-- **Service tier** is set per request (`serviceTier:` or `withServiceTier()`), no longer on the provider.
-- **`extraBody`** can no longer replace a field the library sets. The constructor rejects `model`, `messages`, `stream`, `n`, `tools`, `tool_choice`, `functions` and `function_call`. A field that the request also sets, such as `temperature`, is rejected when the request is built. Both throw `InvalidArgumentException`.
-- **Provider ID.** The default is the class name alone, `OpenAi`, where 1.x used `OpenAi.<model>`. Pass `id:` to choose another one.
-- **Labels, quality and cost tiers, scores and selection strategies** are removed. Choosing a model is the application's job.
+**Behavior changes**
 
-## 2. Send requests with `ChatRequest` and `Conversation`
+- A chat has one model. To use a different model, create a different `Chat`. For a failover route, use `ModelProvider`.
+- Give the capabilities to `Model`.
+- Set the service tier on each request with `serviceTier:` or `withServiceTier()`.
+- Do not use `extraBody` to set a field that the library sets. The constructor throws `InvalidArgumentException` for these fields: `model`, `messages`, `stream`, `n`, `tools`, `tool_choice`, `functions`, `function_call`.
+- The library also throws `InvalidArgumentException` if `extraBody` and the request set the same field, for example `temperature`.
+- The default provider ID is the class name, for example `OpenAi`. In 1.x, the ID was `OpenAi.<model>`. Use the `id:` argument to set a different ID.
 
-`Completion` was both the request and the response. In 2.0 a `ChatRequest` carries an immutable `Conversation` and the options; the response is a separate object.
+## 2. Send a `ChatRequest`
+
+In 1.x, `Completion` was the request and the response. In 2.0, a `ChatRequest` contains an immutable `Conversation` and the options. The response is a different object.
 
 ```php
 // 1.x
@@ -88,9 +91,9 @@ echo $first->getText();
 $second = $chat->chat($first->reply('Explain further.'));
 ```
 
-`reply()` builds the next request from the options of the original request, the whole history and the new message. The first response is not modified, so you can branch from it several times. A plain string still works for a one-off question: `$chat->chat('Hello')`.
+`reply()` keeps the options of the first request and the full history. It does not change the first response. Thus you can start many branches from one response.
 
-Options keep their names, except the constructor argument `top_p`, which is now `topP`. They are constructor arguments of `ChatRequest` and `with…()` methods:
+Give the options to the `ChatRequest` constructor, or use the `with…()` methods. The constructor argument `top_p` has the new name `topP`. The other option names do not change.
 
 ```php
 // 1.x
@@ -109,13 +112,11 @@ $request = new ChatRequest(
 );
 ```
 
-A `Chat` can also hold defaults for `maxTokens`, `temperature`, `topP` and `reasoningEffort`; a request overrides them.
+**Behavior changes**
 
-Three defaults changed:
-
-- **No more 1000-token limit.** 1.x always sent `maxTokens = 1000`. In 2.0 an unset limit is not sent and the provider's own limit applies. To keep the cap: `new Chat($provider, $model, maxTokens: 1000)`.
-- **Unset temperature and top-p are not sent.** The provider chooses. An explicit `0` is kept.
-- **Unsupported parameters fail** instead of being removed silently. See [Model metadata](#6-describe-models-with-model).
+- 1.x always sent `maxTokens = 1000`. 2.0 sends no limit if you set none. To keep the 1.x limit, use `new Chat($provider, $model, maxTokens: 1000)`.
+- 2.0 does not send `temperature` or `topP` if you do not set them. 2.0 sends an explicit `0`.
+- If the model does not support a parameter, the library throws an exception. 1.x removed the parameter. Refer to [step 6](#6-describe-models-with-model).
 
 ## 3. Read the response
 
@@ -136,14 +137,22 @@ $reason = $response->getResult()->getFinishReason(); // last turn
 $history = $response->toConversation();
 ```
 
-- `getResult()` is the last provider turn: message, tool calls, finish reason, provider ID, model name, request ID, service tier. `getTurns()` lists every turn when tools were called.
-- **Usage counts can be unknown.** `Usage\Usage` becomes `Usage\TokenUsage`, and its getters return `?int`: `null` means the provider did not report the value, not zero.
-- `FinishReason` gains `RECITATION`. An exhaustive `match` over the enum must handle it. A composite reason such as `content_filter: RECITATION` now parses to `RECITATION` (`CONTENT_FILTER` in 1.x).
-- **An answer without content is a failure.** A turn cut by the token limit before any content throws a `ProviderException` of kind `INVALID_RESPONSE`, and a refusal without content one of kind `CONTENT_REFUSED`. 1.x returned a response with an empty content. See [Errors and refusals](docs/errors.md).
+`getResult()` returns the last provider turn. `getTurns()` returns all the turns of the call. A call has more than one turn if the model uses tools.
+
+**Behavior changes**
+
+- `Usage\Usage` has the new name `Usage\TokenUsage`. Its getters return `?int`. `null` means that the provider did not report the value. `null` does not mean zero.
+- `FinishReason` has a new case, `RECITATION`. Add an arm for this case to each `match` that has no `default` arm.
+- The reason `content_filter: RECITATION` gives `RECITATION`. In 1.x, it gave `CONTENT_FILTER`.
+- A response without content is a failure. 1.x returned a response with empty content. 2.0 throws a `ProviderException`:
+  - The kind is `INVALID_RESPONSE` if the token limit stops the turn before the model writes content.
+  - The kind is `CONTENT_REFUSED` if the provider refuses to answer.
+
+  Refer to [Errors and refusals](docs/errors.md).
 
 ## 4. Tools
 
-Tool classes keep their names in the `Tool` namespace. `Chat` runs the loop; a request takes exactly one collection.
+The tool classes keep their names. Their namespace is `Tool`. `Chat` runs the tool loop.
 
 ```php
 // 1.x
@@ -169,16 +178,13 @@ $request = new ChatRequest(
 $response = $chat->chat($request);
 ```
 
-What changes around tools:
+**Do this**
 
-- **One collection per request.** `withTools()` is no longer variadic. Put single tools in a `ToolCollection`. MCP and OpenAPI collections are passed as they are. No built-in collection merges several collections; `new ToolCollection(...$first, ...$second)` copies their tools, which runs the discovery of an MCP or OpenAPI collection immediately.
-- **Arguments are validated** against the tool's JSON Schema before the callback runs.
-- **A callback exception is wrapped.** Under the default `ToolErrorPolicy::STOP`, the chat throws a `RuntimeException` with the message `Tool "name" failed (execution_failed).` and the original exception in `getPrevious()`. Update `catch` blocks that match the callback's own exception class. The exception implements `Chat\InterruptedChatInterface`, which gives the turns already completed and the history reached.
-- **Scalar results are no longer cast to arrays.** A callback returning `42` sends `42` to the model, not `[42]`. See [callback return values](docs/tools.md#callback-return-values).
-- **`ToolCall` uses getters**: `getId()`, `getName()`, `getArguments()` instead of the public properties.
-- **`LlmTool` becomes `ChatTool`**: the `llm:` argument is `chat:`, and `getLlm()` is `getChat()`.
-
-`FilteredToolCollection` takes two lists instead of one list with `!` prefixes:
+1. Give one collection to `tools:` or to `withTools()`: a `ToolCollection`, an MCP collection or an OpenAPI collection.
+2. Replace the public properties of `ToolCall` with `getId()`, `getName()` and `getArguments()`.
+3. Replace `LlmTool` with `ChatTool`. Its `llm:` argument is now `chat:`, and `getLlm()` is now `getChat()`.
+4. Change each `catch` block that catches the exception class of a tool callback. The chat throws a different exception.
+5. Replace the list of `FilteredToolCollection` with the `include` and `exclude` arguments:
 
 ```php
 // 1.x
@@ -192,13 +198,22 @@ new FilteredToolCollection($tools, include: ['get_weather', 'search']);
 new FilteredToolCollection($tools, exclude: ['delete_user']);
 ```
 
-- An empty `include` list exposes **no** tool (1.x exposed all of them). Leave `include` out for no allow-list.
-- `exclude` applies even when `include` is given (1.x ignored exclusions then).
-- Names are the exposed tool names: letters, digits, `_` and `-`. A name starting with `!`, or one that no exposed tool can have, throws `InvalidArgumentException`. MCP and OpenAPI collections expose `files.delete` as `files_delete`.
+**Behavior changes**
+
+- To merge collections, use `new ToolCollection(...$first, ...$second)`. This copy starts the discovery of an MCP collection or an OpenAPI collection immediately.
+- The chat validates the arguments against the JSON Schema of the tool before it calls the callback.
+- With the default policy `ToolErrorPolicy::STOP`, the chat catches a callback exception and throws a `RuntimeException`:
+  - The message is `Tool "name" failed (execution_failed).`
+  - `getPrevious()` returns the callback exception.
+  - The exception implements `Chat\InterruptedChatInterface`. This interface gives the completed turns and the history.
+- A callback that returns `42` sends `42` to the model. 1.x sent `[42]`. Refer to [callback return values](docs/tools.md#callback-return-values).
+- An empty `include` list exposes **no** tool. In 1.x, an empty list exposed all the tools. To expose all the tools, do not give `include`.
+- `exclude` always applies. 1.x ignored `exclude` if the list contained a name to include.
+- A filter uses the exposed tool names. For example, an MCP collection exposes `files.delete` as `files_delete`. The constructor throws `InvalidArgumentException` for a name that starts with `!`, and for a name that cannot be an exposed name.
 
 ## 5. Retry, guards and failover
 
-The decorators exist at two levels now: around a **provider** (one turn) or around a **chat** (a whole call).
+2.0 has decorators for two levels. A provider decorator applies to one turn. A chat decorator applies to a full call.
 
 ```php
 // 1.x
@@ -234,20 +249,29 @@ $chat = new Chat($routes, new Model('gpt-4o'));
 $robust = new RetryChat(new FinishReasonGuardChat($chat), $policy, retryOnGuard: true);
 ```
 
+**Do this**
+
+1. Replace the 1.x classes as this table shows:
+
 | 1.x | 2.0 |
 | --- | --- |
-| `Retry(provider, time, retry, multiplier)` | `RetryProvider($provider, new RetryPolicy(maxAttempts, initialDelayMs, multiplier, maxDelayMs))` for one turn, `RetryChat($chat, $policy)` for a whole call |
+| `Retry(provider, time, retry, multiplier)` | `RetryProvider($provider, new RetryPolicy(maxAttempts, initialDelayMs, multiplier, maxDelayMs))` for one turn, `RetryChat($chat, $policy)` for a full call |
 | `new Llm($a, $b)` | `new FailoverProvider($a, $b)` |
 | `Guard(provider:, guard:)` | `Chat\Guard\GuardChat($chat, $guard)` |
 | `FinishReasonGuard($provider, …)` | `Chat\Guard\FinishReasonGuardChat($chat, …)` |
 
-Behaviour to check:
+2. Use `RetryProvider` for requests with tools. `RetryChat` throws an exception for these requests, because a full retry can run the tools again.
+3. Read the exception of your guard from `getPrevious()`. `GuardException::getMessage()` always returns `Chat response rejected by guard.`
 
-- **Only transient failures are retried or failed over**: a `ProviderException` whose `isTransient()` is true, that is a transport failure, a rate limit or an unavailable service. 1.x `Retry` retried any `RuntimeException`, and `Llm` moved on after any `Throwable`. An invalid key or an invalid request now fails at once.
-- **`maxAttempts` counts every attempt**, the first one included, as `retry` did in 1.x. The defaults are 3 attempts, a 500 ms first delay, a multiplier of 2 and a 30 s maximum delay (1.x: 2 attempts, 5 s, multiplier 1). A `Retry-After` header is honoured.
-- **`RetryChat` refuses requests with tools**, so a conversation with side effects is never replayed as a whole. Use `RetryProvider` for those: it retries the failed turn and keeps the tool results already obtained.
-- **Routes are tried in the order given.** They are no longer filtered by capabilities or sorted by a strategy. A request that the model of a route is declared not to support fails with `InvalidArgumentException`; it does not move to the next route.
-- **`GuardException::getMessage()`** is the fixed text `Chat response rejected by guard.` The exception thrown by your guard is in `getPrevious()`. `FinishReasonGuardChat` also rejects `RECITATION` by default.
+**Behavior changes**
+
+- Retry and failover apply only to transient failures: a transport failure, a rate limit or a service that is not available. For these failures, `ProviderException::isTransient()` returns `true`.
+- An invalid key or an invalid request causes an exception immediately. In 1.x, `Retry` retried each `RuntimeException`, and `Llm` went to the next provider after each `Throwable`.
+- `maxAttempts` includes the first attempt, as `retry` did in 1.x.
+- The default values are 3 attempts, a first delay of 500 ms, a multiplier of 2 and a maximum delay of 30 s. The 1.x default values were 2 attempts, 5 s and a multiplier of 1.
+- `FailoverProvider` tries the routes in the order that you give. It does not filter the routes by capability, and it does not sort them.
+- If the model of a route does not support a request, the library throws `InvalidArgumentException`. It does not try the next route.
+- By default, `FinishReasonGuardChat` also rejects `RECITATION`.
 
 ## 6. Describe models with `Model`
 
@@ -281,16 +305,25 @@ $model = new Model(
 );
 ```
 
-- **Costs move to `Pricing`**, which has its own rate for cached input. Without `cachedInput`, the estimated amount is `null` when the provider reports cached tokens or does not report their count. The same rate as `input` gives the 1.x amount, which ignored the cache.
-- **Capabilities left out are unknown**, not absent: `new Model('gpt-4o')` restricts nothing. A capability listed as missing makes the matching request fail before it is sent.
-- **`Capability::IMAGE` is renamed `VISION`** (image input). `IMAGE_OUTPUT` is image generation. `CODE`, `OCR`, `MULTIMODAL` and `VIDEO` are removed. `Capability::defaults()` and `multipleFromString()` are removed; `array_map(Capability::from(...), $names)` replaces the latter.
-- **`stripFields` becomes `unsupportedParameters`**, and a listed parameter makes the request fail instead of being removed. To get the 1.x behaviour, give the provider `parameterPolicy: ParameterPolicy::OMIT_UNSUPPORTED` and a logger: the parameter is then omitted with a warning. An unsupported service tier is always omitted with a warning.
-- **Reasoning effort is no longer lowered step by step.** `ReasoningEffort::fallback()` and `ServiceTier::fallback()` are removed. Mistral, which only switches reasoning on or off, sends `high` for every level except `NONE`; 1.x lowered `MEDIUM` and `LOW` to `none`. The other OpenAI-compatible providers send the level as it is, and the endpoint may refuse it. `ReasoningEffort::MINIMAL` is added.
-- **A manual `thinking_budget` cannot be combined with a reasoning effort** on the Google compatibility endpoint: the request fails with `InvalidArgumentException`. Use one of the two. `GoogleNative` rejects any reasoning effort: it takes native `thinkingConfig` through its `generationConfig` instead.
+**Do this**
+
+1. Move `inputCost` and `outputCost` to a `Pricing` object. Give this object to the `pricing:` argument.
+2. Set `cachedInput` in `Pricing`. To get the 1.x amount, use the same rate as `input`. Without `cachedInput`, the estimated amount is `null` if the provider reports cached tokens or does not report their count.
+3. Rename `stripFields` to `unsupportedParameters`.
+
+**Behavior changes**
+
+- A `Model` without a `capabilities` list has unknown capabilities. Thus `new Model('gpt-4o')` restricts no request.
+- If the `capabilities` list does not contain a capability that a request uses, the library throws an exception. It does not send the request.
+- `Capability::IMAGE` has the new name `VISION`, for image input. `IMAGE_OUTPUT` is image generation.
+- A parameter in `unsupportedParameters` causes an exception. 1.x removed the parameter. To get the 1.x behavior, give `parameterPolicy: ParameterPolicy::OMIT_UNSUPPORTED` and a logger to the provider. The provider then removes the parameter and writes a warning.
+- The provider always removes a service tier that the model does not support, and writes a warning.
+- 2.0 does not decrease the reasoning effort in steps. Mistral can only set reasoning to on or off. For Mistral, 2.0 sends `high` for each level but `NONE`. 1.x changed `MEDIUM` and `LOW` to `none`.
+- On the Google compatibility endpoint, do not use a manual `thinking_budget` and a reasoning effort together. The library throws `InvalidArgumentException`.
 
 ## 7. Usage and cost
 
-Providers no longer keep a running total. A response carries its own usage; a `UsageCollector` adds up several calls.
+In 2.0, a provider does not keep a total. Each response contains its usage. A `UsageCollector` adds the usage of many calls.
 
 ```php
 // 1.x
@@ -312,13 +345,15 @@ $total = $collector->snapshot()->get(Measurement::TOTAL, Measurement::UNIT_TOKEN
 $cost = $model->getPricing()?->estimate($response->getUsage());
 ```
 
-- `Usage::addUsage()` and `addTokens()` are replaced by `TokenUsage::sum($first, ...$others)`.
-- Missing measurements and unknown prices are `null`, not zero. Input tokens already include cached input: do not add them together.
-- To count failed attempts and retries too, wrap the provider in `ObservedProvider` with a `UsageObserver` instead of using `ChatUsage`. Use one of the two for a given collector, not both. See [Usage and pricing](docs/usage-and-pricing.md).
+**Behavior changes**
 
-## 8. Logging
+- `TokenUsage::sum($first, ...$others)` replaces `Usage::addUsage()` and `addTokens()`.
+- A measurement that the provider does not report is `null`. An unknown price is `null`. `null` does not mean zero.
+- `ChatUsage` counts responses. To count failed attempts and retries also, use `ObservedProvider` with a `UsageObserver`. Refer to [Usage and pricing](docs/usage-and-pricing.md).
 
-`chat()` takes only the request. Pass the PSR-3 logger to the provider:
+## 8. Logger
+
+`chat()` accepts only the request. Give the PSR-3 logger to the provider.
 
 ```php
 // 1.x
@@ -330,11 +365,11 @@ $response = $llm->chat($completion, logger: $logger);
 $provider = new OpenAi($apiKey, $httpClient, logger: $logger);
 ```
 
-To follow provider attempts and tool executions in your own code, implement `Observation\ExecutionObserverInterface` and give it to `ObservedProvider` and `ToolExecutor`.
+To monitor provider attempts and tool executions in your code, implement `Observation\ExecutionObserverInterface`. Give your observer to `ObservedProvider` and to `ToolExecutor`.
 
 ## 9. MCP and OpenAPI
 
-Both keep their constructors. `OpenApi` moves to its own namespace, and both are passed to `tools:` like any collection.
+The two constructors do not change. The namespace of `OpenApi` is now `OpenApi`. Give these collections to `tools:` as you do for other collections.
 
 ```php
 // 2.0
@@ -345,32 +380,38 @@ $mcp = new McpServer(new HttpStreamable(uri: 'https://example.com/mcp', client: 
 $request = new ChatRequest(new Conversation(['Search the documents about PHP.']), tools: $mcp);
 ```
 
-- A server answering in SSE is now accepted: the answer is read in one piece. Pass `streamingTransport:` to `HttpStreamable` to receive notifications as they arrive.
-- Tool names are exposed with letters, digits, `_` and `-` only, in at most 64 characters, because providers refuse anything else. Discovery fails when two tools get the same exposed name.
-- A discovery or transport failure is a `RuntimeException`.
-- The MCP client reports the installed library version to the server (1.x always reported `1.0.0`).
-- OpenAPI: for POST, PUT and PATCH, an argument the operation does not declare is rejected, unless the body schema allows additional properties or declares no property. An operation without a JSON request body sends no body. A malformed operation fails discovery.
+**Behavior changes**
 
-## 10. Other behaviour changes
+- `HttpStreamable` now accepts an answer in SSE.
+- An exposed tool name contains only letters, digits, `_` and `-`, and has a maximum of 64 characters. Providers refuse other names.
+- A discovery failure or a transport failure is a `RuntimeException`. Discovery also throws this exception if two tools get the same exposed name, or if the definition of an OpenAPI operation is incorrect.
+- For POST, PUT and PATCH operations, OpenAPI refuses an argument that the operation does not declare. This rule does not apply in two cases:
+  - The body schema permits additional properties.
+  - The body schema declares no property.
+- An operation without a JSON request body sends no body.
 
-- **Files.** `fromFile()` on `TextContent`, `ImageUrlContent` and `DocumentUrlContent` only reads local regular files. 1.x accepted any path or URL that PHP could open.
-- **Placeholders** of `TextContent` are replaced in a single pass: a value that contains another placeholder is not expanded again.
-- **`ImageUrlContent::fromGdImage()`** treats `maxSize` as an upper bound: a smaller image is no longer enlarged.
-- **Messages.** `MessageFactory` and `ContentFactory` are removed: build `UserMessage`, `SystemMessage`, `AssistantMessage`, `Tool\ToolResult` and the content classes directly. `new Message(…, Role::ASSISTANT)` and `new Message(…, Role::TOOL)` are rejected; use `AssistantMessage` and `ToolResult`. `AssistantMessage` rejects a tool call that is not a `ToolCall`, and keeps its text when it has tool calls (1.x dropped it).
-- **`ProviderException`.** The response body is no longer kept (`getBody()` is removed), because an error body may echo what was submitted. Use `getKind()`, the status code, `getProviderReason()`, the request ID, the retry delay and the reported usage. The constructor's second argument is now the code, not the body.
-- **Multiple choices** (`Choice`, `Choices`) are removed: a turn returns one assistant message.
-- **Google.** The compatibility endpoint (`Google`) and the native API (`GoogleNative`) are two providers. The compatibility endpoint does not accept `seed`.
-- **Mistral.** A request `seed` is sent as `random_seed`, and a document URL as a string (1.x sent `seed` and an object).
+## 10. Other behavior changes
 
-## If you implemented library interfaces
+- **Files.** `fromFile()` reads only local regular files. This rule applies to `TextContent`, `ImageUrlContent` and `DocumentUrlContent`. 1.x accepted each path or URL that PHP could open.
+- **Placeholders.** `TextContent` replaces placeholders in one pass. If a value contains a placeholder, `TextContent` does not replace that placeholder.
+- **Image size.** `ImageUrlContent::fromGdImage()` uses `maxSize` as a maximum. It does not make a small image larger.
+- **Messages.** Create `UserMessage`, `SystemMessage`, `AssistantMessage`, `Tool\ToolResult` and the content objects directly. `MessageFactory` and `ContentFactory` do not exist in 2.0.
+- **Roles.** `new Message(…, Role::ASSISTANT)` and `new Message(…, Role::TOOL)` throw an exception. Use `AssistantMessage` and `ToolResult`.
+- **Assistant messages.** `AssistantMessage` throws an exception for a tool call that is not a `ToolCall`. It keeps its text when it has tool calls. 1.x removed the text.
+- **Provider exceptions.** `ProviderException` does not keep the response body, because an error body can contain the data that you sent. Use `getKind()`, the status code, `getProviderReason()`, the request ID, the retry delay and the reported usage.
+- **Exception constructor.** The second argument of the `ProviderException` constructor is the code. In 1.x, it was the body.
+- **Google.** The compatibility endpoint does not accept `seed`.
+- **Mistral.** 2.0 sends `seed` as `random_seed`, and sends a document URL as a string. 1.x sent `seed` and an object.
 
-- **Providers** implement `Provider\ChatProviderInterface`: `complete(ProviderChatRequestInterface): ChatResultInterface` executes one turn. `AbstractProvider` is replaced by `Provider\OpenAiCompatible\AbstractOpenAiCompatible` for OpenAI-compatible APIs. Build failures with `ProviderException::fromResponse()`; `Provider\JsonTransport` is internal.
-- **Requests and conversations.** `ChatRequest` and `Conversation` are final: implement `ChatRequestInterface` and `ConversationInterface`, or wrap the classes. `Chat` rebuilds every request as a `ChatRequest` before calling the provider, so provider-specific data goes through the provider's `extraBody`.
-- **Payload builders** move to their provider namespace (`Provider\Mistral\MistralChatBuilder`). `TuningStripBuilder` is removed. A builder receives a `Payload\ChatPayload` for the root of a request, and a `BuildContext` holding the provider and the model.
-- **Tool collections.** `Mcp\AbstractServer` becomes `Tool\AbstractLazyToolCollection`. `ToolCollectionInterface::execute()` names its parameter `$call`.
-- **Capability requirements.** `Model\CapabilityRequirement` becomes `CapabilityRequirementInterface`.
-- **Content classes.** `Content\FileContentTrait` is internal. `TextResponseFormat` is readonly: a class that extends it must be readonly too.
-- **Enums can gain cases.** `FinishReason` and `FailureKind` may receive new cases in a minor version when providers add reasons; keep a `default` arm in a `match`.
+## If your code implements library interfaces
+
+- **Providers.** Implement `Provider\ChatProviderInterface`. Its method `complete(ProviderChatRequestInterface): ChatResultInterface` runs one turn. For an OpenAI-compatible API, extend `Provider\OpenAiCompatible\AbstractOpenAiCompatible`. Use `ProviderException::fromResponse()` to create a failure. `Provider\JsonTransport` is internal.
+- **Requests and conversations.** `ChatRequest` and `Conversation` are final. Implement `ChatRequestInterface` and `ConversationInterface`, or write a class that contains the final class.
+- **Provider-specific data.** `Chat` changes each request into a `ChatRequest` before it calls the provider. Thus, use the `extraBody` of the provider to send provider-specific data.
+- **Payload builders.** Each builder is in the namespace of its provider, for example `Provider\Mistral\MistralChatBuilder`. A builder receives a `Payload\ChatPayload` for the root of a request. It also receives a `BuildContext` that contains the provider and the model.
+- **Tool collections.** The parameter of `ToolCollectionInterface::execute()` has the name `$call`.
+- **Content classes.** `Content\FileContentTrait` is internal. `TextResponseFormat` is readonly. A class that extends it must be readonly.
+- **Enums.** A minor version can add cases to `FinishReason` and `FailureKind`. Keep a `default` arm in each `match`.
 
 ## Reference tables
 
@@ -393,24 +434,24 @@ All names are relative to `ByCerfrance\LlmApiLib`.
 | `Mcp\AbstractServer` | `Tool\AbstractLazyToolCollection` |
 | `Mcp\McpServer`, `Mcp\McpTool`, `Mcp\Transport\*`, `Model\Capability`, `Payload\BuildContext`, `Payload\BuilderInterface`, `Payload\PayloadBuilder`, `Provider\ProviderException` | Same namespace |
 
-### Replaced
+### Replaced symbols
 
 | 1.x | 2.0 |
 | --- | --- |
-| `LlmInterface` | `Chat\ChatInterface` (a whole call), `Provider\ChatProviderInterface` (one turn) |
-| `Llm` | `Chat\Chat`; `Provider\FailoverProvider` for several providers |
+| `LlmInterface` | `Chat\ChatInterface` for a full call, `Provider\ChatProviderInterface` for one turn |
+| `Llm` | `Chat\Chat`. For more than one provider, `Provider\FailoverProvider` |
 | `Completion\Completion`, `Completion\CompletionInterface` | `Chat\ChatRequest`, `Chat\ChatRequestInterface`, with `Chat\Conversation\Conversation` |
 | `Completion\CompletionResponse`, `Completion\CompletionResponseInterface` | `Chat\ChatResponse`, `Chat\ChatResponseInterface` |
 | `getLastMessage()->getContent()` | `getText()`, or `getResult()->getMessage()` |
 | `Completion::withNewMessage()` | `ChatResponse::reply()`, or `Conversation::withNewMessage()` |
-| `count($completion)`, `foreach ($completion as $message)` | The same on `ChatRequest::getConversation()` or `ChatResponse::toConversation()` |
+| `count($completion)`, `foreach ($completion as $message)` | The same operations on `ChatRequest::getConversation()` or `ChatResponse::toConversation()` |
 | `CompletionResponseInterface::getFinishReason()` | `getResult()->getFinishReason()` |
 | `Retry` | `Provider\RetryProvider`, `Chat\RetryChat`, with `Resilience\RetryPolicy` |
 | `Guard\Guard`, `Guard\FinishReasonGuard` | `Chat\Guard\GuardChat`, `Chat\Guard\FinishReasonGuardChat` |
 | `Completion\Tool\LlmTool` | `Tool\ChatTool` |
 | `Model\ModelInfo` | `Model\Model`, with `Usage\Pricing\Pricing` |
 | `ModelInfo` public properties (`$name`, `$capabilities`, `$maxContextTokens`, `$maxOutputTokens`, `$tunable`) | `Model::getName()`, `getCapabilities()`, `getMaxContextTokens()`, `getMaxOutputTokens()`, `isTunable()` |
-| `ModelInfo::supports($a, $b): bool` | `Model::supports($capability): ?bool`, one capability per call, `null` when unknown |
+| `ModelInfo::supports($a, $b): bool` | `Model::supports($capability): ?bool`. One capability for each call. `null` means unknown |
 | `ModelInfo::computeCost()` | `Pricing::estimate()` |
 | `Model\CapabilityRequirement` | `Model\CapabilityRequirementInterface` |
 | `Usage\UsageInterface`, `Usage\Usage` | `Usage\TokenUsageInterface`, `Usage\TokenUsage` |
@@ -419,27 +460,32 @@ All names are relative to `ByCerfrance\LlmApiLib`.
 | `Payload\Builder\MistralCompletionBuilder` | `Provider\Mistral\MistralChatBuilder` |
 | `Model\Capability::IMAGE` | `Model\Capability::VISION` |
 
-### Removed
+### Removed symbols
 
 | 1.x | What to do |
 | --- | --- |
-| `Completion::withModel()`, `getModel()` | Bind the model with `Chat` or `ModelProvider` |
-| Provider `serviceTier`, `capabilities`, `labels` arguments | Per-request service tier; capabilities on `Model`; no labels |
+| `Completion::withModel()`, `getModel()` | Give the model to `Chat` or to `ModelProvider` |
+| Provider `serviceTier`, `capabilities`, `labels` arguments | Set the service tier on each request. Give the capabilities to `Model`. Remove the labels |
 | `Model\QualityTier`, `Model\CostTier`, `Model\SelectionStrategy`, scores | Select the model in your application |
-| `Completion::withSelectionStrategy()`, `withLabels()`, `Llm::filter()`, `filterByLabels()`, `filterByCapabilities()`, `sortByStrategy()`, `getProviders()`, `LlmInterface::getScoring()`, `getLabels()`, `getCapabilities()`, `supports()` | None: routes are tried in the order given; ask the `Model` what it supports |
-| Provider `getExtraBody()` | None |
-| `Llm::getUsage()`, `getCost()`, `getMaxContextTokens()`, `getMaxOutputTokens()` | `UsageCollector` and `Pricing`; `Model::getMaxContextTokens()`, `getMaxOutputTokens()` |
-| `chat($completion, $logger)` | `logger:` on the provider |
-| `Completion\Message\MessageFactory`, `Completion\Content\ContentFactory` | Build messages and contents directly |
-| `Completion\ReasoningEffort::fallback()`, `Completion\ServiceTier::fallback()` | None: values are not lowered |
-| `Model\Capability::defaults()`, `multipleFromString()`, `CODE`, `OCR`, `MULTIMODAL`, `VIDEO` | None; `array_map(Capability::from(...), $names)` |
-| `Completion\Message\Choice`, `Completion\Message\Choices` | None: one message per turn |
-| `Provider\ProviderException::getBody()` | `getKind()`, `getProviderReason()`, status code, request ID |
-| `Payload\Builder\TuningStripBuilder`, `ModelInfo::$stripFields`, `getStrippedFields()` | `Model(unsupportedParameters:)`, `ParameterPolicy::OMIT_UNSUPPORTED` |
-| `LlmDecoratorTrait`, `getProvider()` on `Retry` and `Guard` | Implement `ChatInterface` or `ChatProviderInterface` and delegate |
-| `Usage\Usage::addUsage()`, `addTokens()` | `TokenUsage::sum()` |
-| `Usage\Usage::jsonSerialize()` | None: read the getters |
+| `Completion::withSelectionStrategy()`, `withLabels()`, `Llm::filter()`, `filterByLabels()`, `filterByCapabilities()`, `sortByStrategy()`, `getProviders()`, `LlmInterface::getScoring()`, `getLabels()`, `getCapabilities()`, `supports()` | No replacement. Give the routes in the order that you want. Use `Model` to find the supported capabilities |
+| Provider `getExtraBody()` | No replacement |
+| `Llm::getUsage()`, `getCost()`, `getMaxContextTokens()`, `getMaxOutputTokens()` | Use `UsageCollector` and `Pricing`. Use `Model::getMaxContextTokens()` and `getMaxOutputTokens()` |
+| `chat($completion, $logger)` | Give `logger:` to the provider |
+| `Completion\Message\MessageFactory`, `Completion\Content\ContentFactory` | Create the messages and the content objects directly |
+| `Completion\ReasoningEffort::fallback()`, `Completion\ServiceTier::fallback()` | No replacement. The library does not decrease these values |
+| `Model\Capability::defaults()`, `multipleFromString()`, `CODE`, `OCR`, `MULTIMODAL`, `VIDEO` | No replacement, but `array_map(Capability::from(...), $names)` replaces `multipleFromString()` |
+| `Completion\Message\Choice`, `Completion\Message\Choices` | No replacement. A turn returns one message |
+| `Provider\ProviderException::getBody()` | Use `getKind()`, `getProviderReason()`, the status code and the request ID |
+| `Payload\Builder\TuningStripBuilder`, `ModelInfo::$stripFields`, `getStrippedFields()` | Use `Model(unsupportedParameters:)` and `ParameterPolicy::OMIT_UNSUPPORTED` |
+| `LlmDecoratorTrait`, `getProvider()` on `Retry` and `Guard` | Implement `ChatInterface` or `ChatProviderInterface`, and call the object that you decorate |
+| `Usage\Usage::addUsage()`, `addTokens()` | Use `TokenUsage::sum()` |
+| `Usage\Usage::jsonSerialize()` | No replacement. Use the getters |
 
 ## New in 2.0
 
-Not needed to migrate, but worth knowing: [streaming](docs/streaming.md), [image generation](docs/images.md), [prompt and response normalization](docs/normalization.md), and [typed provider failures](docs/errors.md).
+These features are not necessary for the migration:
+
+- [Streaming](docs/streaming.md)
+- [Image generation](docs/images.md)
+- [Prompt and response normalization](docs/normalization.md)
+- [Typed provider failures](docs/errors.md)
