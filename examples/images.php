@@ -22,7 +22,12 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 // Usage: php examples/images.php [openai|google] [--live]
 $live = in_array('--live', $argv, true);
-$providerName = in_array('google', $argv, true) ? 'google' : 'openai';
+$providerNames = array_values(array_diff(array_slice($argv, 1), ['--live']));
+$providerName = $providerNames[0] ?? 'openai';
+
+if (count($providerNames) > 1 || !in_array($providerName, ['openai', 'google'], true)) {
+    throw new InvalidArgumentException('Choose openai or google.');
+}
 $pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==';
 $client = $live ? new CurlAdapter() : new class ($pixel) implements ClientInterface {
     public function __construct(private readonly string $pixel)
@@ -45,7 +50,6 @@ $key = static fn (string $name): string => $live ? (getenv($name) ?: throw new R
 $generator = match ($providerName) {
     'openai' => new ImageGenerator(new OpenAiImages($key('OPENAI_API_KEY'), $client), new Model('gpt-image-1')),
     'google' => new ImageGenerator(new GoogleNative($key('GEMINI_API_KEY'), $client), new Model('gemini-3.1-flash-image')),
-    default => throw new InvalidArgumentException('Choose openai or google.'),
 };
 $response = $generator->generate(new ImageRequest('A simple illustration of a red barn', aspectRatio: '1:1'));
 

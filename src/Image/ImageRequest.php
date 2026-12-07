@@ -31,7 +31,7 @@ readonly class ImageRequest implements ImageRequestInterface
             }
         }
 
-        if ($aspectRatio !== null && !preg_match('/^[1-9]\d*:[1-9]\d*$/', $aspectRatio)) {
+        if ($aspectRatio !== null && !preg_match('/^[1-9]\d*:[1-9]\d*$/D', $aspectRatio)) {
             throw new InvalidArgumentException('An aspect ratio must look like "16:9".');
         }
 

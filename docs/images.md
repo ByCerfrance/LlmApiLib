@@ -65,7 +65,14 @@ $generator->generate(new ImageRequest('A lighthouse at dawn', options: ['complex
 
 **Refusals and interruptions.** A generation that the provider refuses or interrupts throws a ProviderException, even when the response contains an image: that image may be partial. `getKind()` returns `CONTENT_REFUSED` for a refused prompt or image, `getFinishReason()` distinguishes `CONTENT_FILTER`, `RECITATION` (reproduced content) and `LENGTH`, and `getProviderReason()` gives the native code. See [Errors and refusals](errors.md#images-catch-the-failure).
 
-ImageAsset contains base64 data, a local file path, or a URL reference. Create one with `fromBytes()`, `fromBase64()`, `fromLocalFile()` or `fromUrl()`. `getBytes()` decodes inline data or reads a local file; it does not download URLs. `getBase64()` returns inline data or encodes the local file. `getUrl()` and `getLocalPath()` return the URL reference and the local path, or null. Use `getMimeType()` to choose a file extension rather than assuming PNG; it is null only for a URL of unknown type.
+ImageAsset contains base64 data, a local file path, or a URL reference. Create one with `fromBytes()`, `fromBase64()`, `fromLocalFile()` or `fromUrl()`; the class is final. `getBytes()` decodes inline data or reads a local file; it does not download URLs. `getBase64()` returns inline data or encodes the local file. `getUrl()` and `getLocalPath()` return the URL reference and the local path, or null. Use `getMimeType()` to choose a file extension rather than assuming PNG; it is null only for a URL of unknown type.
+
+An asset is validated when it is created, and an invalid one throws an `InvalidArgumentException`:
+
+- **MIME type.** A plain image type such as `image/png` or `image/svg+xml`: lowercase `image/`, then a subtype made of letters, digits, `.`, `+` and `-`. Parameters (`image/png; charset=binary`), wildcards (`image/*`), surrounding spaces and line breaks are rejected. Only `fromUrl()` accepts a null type.
+- **Base64.** `fromBase64()` stores the canonical form: spaces and line breaks (as produced by `chunk_split()` or MIME encoders) are removed and missing padding is restored, so `getBase64()` may differ from the supplied string while `getBytes()` is unchanged. Invalid base64 is rejected.
+- **Empty images.** `fromBytes('')` and base64 data that decodes to nothing are rejected. A local file is checked when it is read.
+- **URL.** `fromUrl()` rejects an empty URL and a URL containing whitespace or control characters. The scheme is not checked: `https:`, `data:` and `gs:` references are kept as supplied and never fetched.
 
 ## Local image inputs: references and one-shot editing
 
@@ -78,13 +85,16 @@ reference assets. Defaults preserve the original request. See the
 Use `ImageAsset::fromLocalFile($path, $mimeType)` for local regular files,
 `ImageAsset::fromBytes($bytes, $mimeType)` for bytes already in memory, or
 `ImageAsset::fromBase64($base64, $mimeType)` for data that is already base64-encoded. Supply the actual MIME type:
-the library does not transcode or inspect the image to infer it. Empty data, invalid image MIME syntax
-and URL assets are rejected as request inputs. Local file loading does not accept stream-wrapper URLs.
+the library does not transcode or inspect the image to infer it. Empty data and invalid image MIME syntax
+are rejected when the asset is created; URL assets are rejected as request inputs. Local file loading does
+not accept stream-wrapper URLs.
 
 `fromLocalFile()` retains only the resolved absolute path and MIME type, without reading or caching
 the contents. Google reads the file when preparing the HTTP request; missing, unreadable or empty files
 then fail before HTTP. Keep the file available and unchanged until generation (including retries) completes:
 each attempt reads its current contents. Calling `getBytes()` or `getBase64()` also reads the file.
+For the same reason an [image normalizer](normalization.md#resize-and-convert-images) never caches the
+result of a local file: it reads and processes the file again on each call.
 This defers memory allocation; encoding and JSON serialization still load the complete input into memory.
 
 With a Google `ImageGenerator` configured as above:
@@ -105,7 +115,7 @@ $edited = $generator->generate(new ImageRequest(
     images: [$generated->getImages()[0]],
 ));
 foreach ($edited->getImages() as $image) {
-    $bytes = $image->getBytes(); // Use mimeType when choosing a file extension.
+    $bytes = $image->getBytes(); // Use getMimeType() when choosing a file extension.
 }
 $usage = $edited->getUsage(); // Reported prompt, completion, total and cached tokens.
 ```
@@ -132,7 +142,10 @@ history or thought signatures; use the conversation workflow below for multi-tur
 
 **Custom implementations:** `ImageRequestInterface` includes `getImages(): array`, which returns an empty
 list for text-only requests. Custom providers must process non-empty inputs or explicitly reject
-them. `images` is the last, optional argument of `ImageRequest`.
+them. `images` is the last, optional argument of `ImageRequest`. A custom `ImageResultInterface` must
+return a non-empty list of `ImageAsset`: otherwise `ImageGenerator` throws a ProviderException of kind
+`INVALID_RESPONSE` carrying the provider ID, the request ID and the usage of that result, so that
+`ImageUsage` still records the reported tokens.
 
 Run [examples/google-image-inputs.php](../examples/google-image-inputs.php) offline for a complete example,
 or opt into its two real calls with `--live`, `GEMINI_API_KEY`, `REFERENCE_IMAGE`, and `REFERENCE_MIME`.
@@ -174,7 +187,9 @@ by the documented JSON endpoint contract. Local files are read during request pr
 Remote URLs, file IDs, masks and markup are not exposed by this integration.
 Existing output options, count and aspect-ratio mapping apply; provider/model constraints still apply.
 Reported aggregate input/output/total token usage is retained, without inventing or exposing a modality
-breakdown. Reference fidelity and exact line thickness are not guaranteed.
+breakdown. A response that cannot be read as images throws a ProviderException of kind `INVALID_RESPONSE`
+that keeps the request ID and the reported usage, because the generation may have been billed.
+Reference fidelity and exact line thickness are not guaranteed.
 
 This uses the Image API directly, not the conversational Responses image-generation tool.
 Automated coverage uses simulated HTTP responses; no live OpenAI acceptance test has been performed.

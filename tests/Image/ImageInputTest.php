@@ -36,9 +36,6 @@ class ImageInputTest extends TestCase
         yield 'remote URL' => [[ImageAsset::fromUrl('https://example.test/image.png', 'image/png')]];
         yield 'untyped entry' => [['image.png']];
         yield 'map instead of list' => [['reference' => ImageAsset::fromBytes('image', 'image/png')]];
-        yield 'empty MIME subtype' => [[ImageAsset::fromBase64(base64_encode('image'), 'image/')]];
-        yield 'MIME parameters' => [[ImageAsset::fromBase64(base64_encode('image'), 'image/png; charset=utf-8')]];
-        yield 'empty decoded bytes' => [[ImageAsset::fromBase64(' ', 'image/png')]];
     }
 
     #[DataProvider('invalidInputs')]
@@ -68,6 +65,7 @@ class ImageInputTest extends TestCase
     public function testEmptyImageBytesAreRejected(): void
     {
         $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Expected non-empty image data.');
         ImageAsset::fromBytes('', 'image/png');
     }
 

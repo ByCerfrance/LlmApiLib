@@ -8,7 +8,9 @@ use ByCerfrance\LlmApiLib\Image\ImageAsset;
 use ByCerfrance\LlmApiLib\Provider\ImageResult;
 use ByCerfrance\LlmApiLib\Provider\ImageResultInterface;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -34,5 +36,25 @@ class ImageResultTest extends TestCase
     {
         $result = new ImageResult([ImageAsset::fromBytes('image', 'image/png')], new TokenUsage(), 'provider', 'model');
         $this->assertNull($result->getRequestId());
+    }
+
+    /** @return iterable<string, array{array<mixed>, string}> */
+    public static function invalidImageLists(): iterable
+    {
+        $image = ImageAsset::fromBytes('image', 'image/png');
+        yield 'empty list' => [[], 'Expected a non-empty image list.'];
+        yield 'map instead of list' => [['first' => $image], 'Expected a non-empty image list.'];
+        yield 'list with a gap' => [[1 => $image], 'Expected a non-empty image list.'];
+        yield 'base64 string' => [[base64_encode('image')], 'Expected ImageAsset results.'];
+        yield 'mixed elements' => [[$image, null], 'Expected ImageAsset results.'];
+    }
+
+    /** @param array<mixed> $images */
+    #[DataProvider('invalidImageLists')]
+    public function testImagesMustBeANonEmptyListOfAssets(array $images, string $message): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage($message);
+        new ImageResult($images, new TokenUsage(), 'provider', 'model');
     }
 }
