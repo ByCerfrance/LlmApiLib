@@ -47,7 +47,7 @@ Each provider lives in its own namespace under `Provider\`:
 | `Google\GoogleNative` | Native Gemini v1beta GenerateContent, including standalone and conversational images |
 | `OpenAiCompatible\Generic` | An explicitly configured OpenAI-compatible endpoint |
 
-Compatible providers extend `OpenAiCompatible\AbstractOpenAiCompatible`. They accept a PSR-18 client, API key, optional ID, extra body fields, logger and streaming transport. Each of them completes and streams a chat: see [Streaming](streaming.md). Native and image providers have their own constructor options.
+Compatible providers extend `OpenAiCompatible\AbstractOpenAiCompatible`. They accept a PSR-18 client, API key, optional ID, extra body fields, logger, parameter policy and streaming transport. Each of them completes and streams a chat: see [Streaming](streaming.md). Native and image providers have their own constructor options.
 
 Provider-independent contracts and decorators (`ChatProviderInterface`, `RetryProvider`, `FailoverProvider`, `ProviderException`…) stay directly under `Provider\`. See [Architecture](architecture.md) for the module rules.
 
@@ -71,7 +71,7 @@ $provider = new Generic(
 ## Provider-specific differences
 
 - Mistral maps the maximum-token field to `max_tokens`. It only switches reasoning on or off: `ReasoningEffort::NONE` is sent as `none` and every other level as `high` (logged as a warning when the level changes). This happens before the model constraints are checked, so a model restricted to `high` and `none` accepts every level, while a model without the reasoning capability rejects any effort. It has no service tier: a requested one is omitted (logged as a warning when a logger is configured).
-- Google compatibility preserves explicit settings when model support is unknown. Conflicting reasoning-effort and native thinking configuration is rejected.
+- Google compatibility preserves explicit settings when model support is unknown, except `seed`: it is rejected with an `InvalidArgumentException` (`Google compatibility endpoint does not accept seed; use GoogleNative for a seed.`), or omitted with a logged warning under `ParameterPolicy::OMIT_UNSUPPORTED`. Conflicting reasoning-effort and native thinking configuration is rejected.
 - GoogleNative preserves protocol-specific history for image editing and tools. Do not transfer that history to a different model/provider.
 - GoogleNative maps `ServiceTier` to the native `serviceTier` field: `FLEX` → `flex`, `PRIORITY` → `priority`, `DEFAULT` → `standard`, and `AUTO` omits it. Flex requests may wait for minutes, so configure a long client timeout.
 - Extra body fields cannot replace model/history, override configured options or silently turn on streaming/tools/multiple choices.

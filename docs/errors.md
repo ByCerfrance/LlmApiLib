@@ -48,13 +48,15 @@ Other failures are plain `RuntimeException`s:
 | `TRANSPORT` | Network failure or interrupted stream | Yes |
 | `RATE_LIMIT` | HTTP 429 | Yes |
 | `UNAVAILABLE` | HTTP 408 or a 5xx server error, including gateway errors such as 520 and 529, except the statuses listed under `UNKNOWN` | Yes |
-| `AUTHENTICATION` | HTTP 401 or 403 | No |
+| `AUTHENTICATION` | HTTP 401 or 403, or the Gemini code `API_KEY_INVALID`, which comes with HTTP 400 | No |
 | `INVALID_REQUEST` | Other 4xx: the provider rejected the request | No |
 | `CONTENT_REFUSED` | The provider refused the prompt or the generated content | No |
 | `INVALID_RESPONSE` | The answer cannot be used: malformed, empty, or interrupted | No |
 | `UNKNOWN` | HTTP 501 or 505 (unsupported functionality or HTTP version), 506 or 508 (server configuration or loop), 510 or 511 (extension or network authentication required), or any unclassified failure | No |
 
-An error object that a provider sends after a successful HTTP status, as an event of a stream or as the body of the answer instead of `choices`, gets the kind of the status its code usually comes with: `RATE_LIMIT` for a rate-limit code, `UNAVAILABLE` for an overload or server-error code, `CONTENT_REFUSED` for a moderation code, `INVALID_REQUEST` for an invalid-request type, `UNKNOWN` otherwise. Its `getCode()` is `0`, and its message reads `Provider "OpenAi" reported an error (rate_limit_exceeded).`
+`FailureKind` and `FinishReason` may gain cases in a minor version; keep a `default` arm when matching on them.
+
+An error object that a provider sends after a successful HTTP status, as an event of a stream or as the body of the answer instead of `choices`, gets the kind of the status its code usually comes with: `RATE_LIMIT` for a rate-limit code, `UNAVAILABLE` for an overload, server-error or timeout code, `CONTENT_REFUSED` for a moderation code, `INVALID_REQUEST` for an invalid-request type. A numeric code from 400 to 599, as Gemini and gateways send, is read as that HTTP status, and `API_KEY_INVALID` is `AUTHENTICATION`. Any other code is `UNKNOWN`. Its `getCode()` is `0`, and its message reads `Provider "OpenAi" reported an error (rate_limit_exceeded).`
 
 Retries and failover only act on transient failures: a refused prompt is neither retried nor sent to the next route.
 
@@ -99,7 +101,9 @@ To turn these finishes into exceptions instead, wrap the chat with `FinishReason
 When the provider signals a refusal and returns neither text nor tool calls, the chat throws a `ProviderException` of kind `CONTENT_REFUSED`.
 With OpenAI-compatible providers, the signal is a `message.refusal`, a streamed refusal delta, or a `content_filter` finish reason.
 
-On that exception, `getFinishReason()` returns `FinishReason::CONTENT_FILTER`, or `RECITATION` when the provider reports it, and `getProviderReason()` keeps the provider's own finish code. `getReportedUsage()` includes any reported tokens, even when they arrive in a final usage-only stream chunk. The refusal text itself is discarded.
+On that exception, `getFinishReason()` returns `FinishReason::CONTENT_FILTER`, or `RECITATION` when the provider reports it, and `getProviderReason()` keeps the provider's own finish code when it is a short code without spaces. A composite reason such as `content_filter: RECITATION` gives `RECITATION` from `getFinishReason()` and `null` from `getProviderReason()`. `getReportedUsage()` includes any reported tokens, even when they arrive in a final usage-only stream chunk. The refusal text itself is discarded.
+
+A chat answer cut by the token limit before any text or tool call is a failure too: the chat throws a `ProviderException` of kind `INVALID_RESPONSE`, and `getFinishReason()` returns `FinishReason::LENGTH`.
 
 ## Chat: recover what happened before a failure
 

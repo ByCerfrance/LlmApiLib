@@ -16,11 +16,11 @@ For step-by-step explanations, start with the [documentation index](../docs/READ
 
 Run `php examples/mcp-sse.php` for an offline Chat → MCP tool conversation with split SSE responses.
 
-Pass `streamingTransport: new CurlStreamingTransport()` to `Mcp\Transport\HttpStreamable` to enable progressive JSON/SSE responses. Its PSR-18 client continues to send notifications and session shutdown requests. The existing JSON-only path remains available when no streaming transport is supplied.
+Pass `streamingTransport: new CurlStreamingTransport()` to `Mcp\Transport\HttpStreamable` to enable progressive JSON/SSE responses. Its PSR-18 client continues to send notifications and session shutdown requests. Without a streaming transport, requests go through the PSR-18 client, which reads a JSON or SSE answer in one piece.
 
 The progressive path supports protocol versions 2025-03-26 and 2025-06-18. Configure McpServer with the requested version; initialization validates the returned version and subsequent requests include MCP-Protocol-Version. JSON-RPC IDs are matched strictly. Interleaved notifications go to the optional `notificationHandler` callback; server-initiated requests are explicitly unsupported.
 
-The response stream closes on the correlated result/error or any failure. Expired sessions are cleared; call `shutdown()` and explicitly initialize again. Interrupted calls are never automatically replayed. Background GET streams, Last-Event-ID reconnection/resumption and legacy HTTP+SSE endpoint discovery are not implemented. SSE framing is shared with chat; MCP messages are interpreted independently.
+The response stream closes on the correlated result/error or any failure. On the progressive path, expired sessions are cleared; call `shutdown()` and explicitly initialize again. Interrupted calls are never automatically replayed. Background GET streams, Last-Event-ID reconnection/resumption and legacy HTTP+SSE endpoint discovery are not implemented. SSE framing is shared with chat; MCP messages are interpreted independently.
 
 OpenAI, OVH, Mistral, Google compatibility, and Generic use the separated provider/executor contracts and share `Provider\OpenAiCompatible\AbstractOpenAiCompatible`.
 
@@ -64,7 +64,7 @@ is required; no credentials or network are used.
 
 ## Provider configuration
 
-The OpenAI-compatible chat providers (`OpenAi`, `Mistral`, `Google`, `Ovh`, `Generic`) accept `apiKey`, a PSR-18 `client`, and optional `id`, `extraBody`, `logger` and `parameterPolicy`. Generic takes a full `uri` (string or PSR-7 URI) as its first argument, not a base URL. `GoogleNative` accepts `apiKey`, `client`, and optional `id` and `generationConfig`. `OpenAiImages` accepts `apiKey`, `client` and an optional `id`. The model belongs to `Chat`, not the provider:
+The OpenAI-compatible chat providers (`OpenAi`, `Mistral`, `Google`, `Ovh`, `Generic`) accept `apiKey`, a PSR-18 `client`, and optional `id`, `extraBody`, `logger`, `parameterPolicy` and `streamingTransport`. Generic takes a full `uri` (string or PSR-7 URI) as its first argument, not a base URL. `GoogleNative` accepts `apiKey`, `client`, and optional `id` and `generationConfig`. `OpenAiImages` accepts `apiKey`, `client` and an optional `id`. The model belongs to `Chat`, not the provider:
 
 The offline example also accepts a provider name, e.g. `php examples/chat.php mistral`. Available values: `openai` (default), `mistral`, `google`, `ovh`, and `generic`. All use the same local transport fixture.
 
@@ -79,8 +79,8 @@ $chat = new \ByCerfrance\LlmApiLib\Chat\Chat(
 );
 ```
 
-- Mistral maps `max_completion_tokens` to `max_tokens`. Reasoning efforts other than `high`/`none` are rejected rather than silently reduced. Mistral has no service tier: a requested `service_tier` is omitted and logged as a warning. Do not configure both maximum-token spellings.
-- Google uses its OpenAI compatibility endpoint. Unspecified sampling options are omitted; explicit options for models with unknown capabilities are preserved, including those in `extraBody`. Known constraints configured in Model are enforced. Competing `reasoning_effort` and Google thinking level/budget are rejected.
+- Mistral maps `max_completion_tokens` to `max_tokens`. It only switches reasoning on or off: every reasoning effort except `NONE` is sent as `high`, with a logged warning when the level changes. This applies even when the Model restricts `reasoning_effort` to `high`/`none`, because the mapping runs before the Model constraints. Mistral has no service tier: a requested `service_tier` is omitted and logged as a warning. Do not configure both maximum-token spellings.
+- Google uses its OpenAI compatibility endpoint. Unspecified sampling options are omitted; explicit options for models with unknown capabilities are preserved, including those in `extraBody`, except `seed`: it is rejected with an `InvalidArgumentException` (`Google compatibility endpoint does not accept seed; use GoogleNative for a seed.`), or omitted with a logged warning under `ParameterPolicy::OMIT_UNSUPPORTED`. Known constraints configured in Model are enforced. Competing `reasoning_effort` and Google thinking level/budget are rejected.
 - Payload builders receive the configured provider and selected Model in BuildContext. Root adaptations use ChatPayload so nested schema fields are preserved.
 - `OpenAiCompatibleChatTest` covers the shared OpenAI-compatible protocol through `Generic`, without credentials. Each adapter's own test (`OpenAiTest`, `MistralTest`, `GoogleTest`, `OvhTest`, `GenericTest`) extends `OpenAiCompatibleTestCase`, which runs the shared conformance checks. Obsolete 1.x provider fixtures have been removed.
 
@@ -130,10 +130,10 @@ php examples/images.php google
 php examples/google-images.php
 ```
 
-Add `--live` to opt into actual generation: OpenAI uses OPENAI_API_KEY, Google uses GEMINI_API_KEY. The Google conversation example performs four requests: generation, editing, then two independent branches. Offline fixtures verify payloads and continuation, not model availability or visual quality.
+Add `--live` to opt into actual generation: in `images.php`, OpenAI uses OPENAI_API_KEY and Google uses GEMINI_API_KEY; `google-images.php` reads GEMINI_API_KEY, or GOOGLE_APIKEY when it is not set. The Google conversation example performs four requests: generation, editing, then two independent branches. Offline fixtures verify payloads and continuation, not model availability or visual quality.
 
-- `ImageGenerator` binds an ImageProviderInterface and a Model, independently of ChatInterface. ImageRequest has a prompt, count, a portable aspect ratio and provider-specific options; ImageResponse exposes ImageAsset values, reported token usage and provider metadata. ImageAsset preserves MIME/base64 data or a URL reference without downloading it.
-- `OpenAiImages` calls `/v1/images/generations`, or `/v1/images/edits` when input images are given, and returns base64 images. Explicit size, quality, output format, compression, background and moderation settings are supported subject to the actual model. Model unsupported fields/allowed values are checked.
+- `ImageGenerator` binds an ImageProviderInterface and a Model, independently of ChatInterface. ImageRequest has a prompt, count, a portable aspect ratio, input images and provider-specific options; ImageResponse exposes ImageAsset values, reported token usage and provider metadata. ImageAsset holds inline data with its MIME type, a local file path read when the bytes are needed, or a URL reference that is never downloaded.
+- `OpenAiImages` calls `/v1/images/generations`, or `/v1/images/edits` when input images are given, and returns base64 images. Explicit size, quality, output format, compression, background, moderation and complexity settings are supported subject to the actual model. Model unsupported fields/allowed values are checked.
 - RetryImageGenerator and FailoverImageGenerator reuse bounded retry rules and supplied fallback order. Place ImageUsage inside retries/on each route to retain attempt-level consumption; missing failed consumption is unknown. Image counts and tokens remain distinct metrics. ImageUsage can share the collector used for chat accounting. A separate image collector is optional; its detail can be combined with other ledgers through UsageComposite.
 - `GoogleNative` calls **v1beta/models/{model}:generateContent** with x-goog-api-key authentication. As an ImageProviderInterface, it generates one standalone image per request (`responseModalities: IMAGE`); the portable aspect ratio and the `imageSize` option become its `imageConfig`. `Google` still means the separate OpenAI compatibility endpoint. The configured model remains `gemini-3.1-flash-image` for Nano Banana 2; no compatibility-endpoint parity is assumed.
 - Request `outputModalities: [OutputModality::TEXT, OutputModality::IMAGE]` (or IMAGE alone) and optional `imageConfig: ['aspectRatio' => '16:9', 'imageSize' => '1K']`. ChatRequest immutable setters and continuation retain these fields. OpenAI-compatible chat rejects image output rather than pretending to support it.
@@ -148,7 +148,7 @@ References: [Gemini GenerateContent API](https://ai.google.dev/api/generate-cont
 
 ## Progressive chat streaming
 
-Run `php examples/streaming.php` offline, or add `--live` with an OpenAI key and optional OPENAI_MODEL.
+Run `php examples/streaming.php` offline, or add `--live` with an OpenAI key in OPENAI_API_KEY (OPENAI_APIKEY is read when it is not set) and an optional OPENAI_MODEL (default `gpt-4.1-mini`).
 
 - OpenAi, Mistral, Ovh, Google and Generic stream with the class that completes a chat. They share one implementation (`Provider\OpenAiCompatible\StreamingTrait`, used by AbstractOpenAiCompatible). GoogleNative does not stream.
 - `stream()` uses a dedicated StreamingTransportInterface, CurlStreamingTransport unless the optional `streamingTransport` constructor argument gives another one, and `complete()` keeps the PSR-18 client. Without the cURL extension and without that argument, or when the endpoint answers a stream request with a JSON body, the answer is delivered in one piece: one `TEXT_DELTA` event, then `COMPLETED`. CurlStreamingTransport pumps cURL multi progressively; PSR-18 alone does not imply unbuffered delivery. The local HTTP regression server waits for client acknowledgement of the first fragment before generating the next one.
@@ -157,7 +157,7 @@ Run `php examples/streaming.php` offline, or add `--live` with an OpenAI key and
 - SSE parsing handles arbitrary network splits, UTF-8 byte boundaries, CR/LF/CRLF, comments, multiline data and multiple events per chunk. Incomplete frames are not dispatched. A streamed OpenAI turn must finish with a finish reason and `[DONE]`; interruption is explicit.
 - Tool IDs/names/JSON argument fragments are assembled and validated before execution. Deltas are informational, not executable calls. Usage can arrive in the final usage-only chunk and remains unknown when omitted.
 - RetryStreamingProvider may retry a transient failure only before the first event of the current turn. Once a text/tool event is emitted, it propagates failure without replay. Completed tools from prior turns remain in the request. Streaming failover is not provided.
-- StreamingGuardChat checks the assembled final response; previously emitted text cannot be retracted. StreamingChatUsage records completed responses; place it inside a streaming guard to retain rejected response usage. Cancelled/partial streams may have unreported billed consumption and do not contribute invented zero measurements.
+- StreamingGuardChat checks the assembled final response; previously emitted text cannot be retracted. StreamingChatUsage records completed responses, including a response rejected by a streaming guard, whichever of the two wraps the other. Cancelled/partial streams may have unreported billed consumption and do not contribute invented zero measurements.
 - Ordinary RetryProvider, FailoverProvider, ChatUsage and GuardChat remain synchronous and do not claim streaming support. Native Gemini image streaming and standalone image streaming are not enabled by these interfaces.
 
 ## Tool conversations
@@ -179,11 +179,11 @@ Run `php examples/tools.php` for an offline tool conversation.
 Run `php examples/multimodal.php` for a local image-input/JSON-schema example. It prints the exact serialized request without network traffic.
 
 - `capabilities: null` (default) means unknown. An explicit list is exhaustive: listed capabilities are supported, absent ones are unsupported, and `[]` supports none. `supports()` returns `true`, `false`, or `null`.
-- `VISION` describes image input. `IMAGE_OUTPUT` describes image generation. `CODE`, `OCR`, and `MULTIMODAL` are removed; use actual input/output capabilities rather than quality judgments. Documents require `DOCUMENT`, not OCR.
+- `VISION` describes image input. `IMAGE_OUTPUT` describes image generation. `CODE`, `OCR`, `MULTIMODAL` and `VIDEO` are removed; use actual input/output capabilities rather than quality judgments. Documents require `DOCUMENT`, not OCR.
 - `maxContextTokens` is descriptive metadata: this library does not pretend to count tokens without a tokenizer. A configured `maxOutputTokens` is enforced against requested limits, including extensions.
 - `tunable: false` rejects explicit sampling parameters, including seed and top-k extensions. `null` means unknown; `true` does not waive other parameter constraints.
 - `unsupportedParameters` replaces implicit `stripFields` behavior. Root fields and generation-option paths such as `response_format.json_schema.strict` are supported; targeting model/history/tools or schema contents is rejected.
-- `parameterValues` lists exact allowed scalar values, e.g. `['reasoning_effort' => ['high', 'none']]`. Incompatible explicit values are never automatically downgraded.
+- `parameterValues` lists exact allowed scalar values, e.g. `['reasoning_effort' => ['high', 'none']]`. A value outside the list is rejected, or omitted under `OMIT_UNSUPPORTED`; it is never replaced by an allowed one. Mistral applies its own mapping first: every effort except `NONE` is already `high` when the list is checked, so a Mistral model with this example accepts every level.
 - Providers default to `ParameterPolicy::STRICT`. Explicit `OMIT_UNSUPPORTED` removes incompatible parameters and requires an injected logger to report each omission. Missing content capabilities and output-size violations remain errors in either mode. An unsupported `service_tier` is always omitted, never rejected; `ChatResult::getServiceTier()` reports the tier actually applied when the provider returns it.
 - Existing ImageUrlContent, InputAudioContent, DocumentUrlContent, ArrayContent, and response-format objects are reused. Protocol support still depends on the actual endpoint/model; capability declarations are caller-supplied facts, not a built-in vendor catalog.
-- OpenAI chat PDF input maps inline `data:application/pdf;base64,...` documents to file parts. Remote document URLs are rejected for this adapter: load a PDF using `DocumentUrlContent::fromFile()` first. Other compatible adapters retain the existing document_url representation.
+- OpenAI chat PDF input maps inline `data:application/pdf;base64,...` documents to file parts. Remote document URLs are rejected for this adapter: load a PDF using `DocumentUrlContent::fromFile()` first. Mistral receives a document URL as a string; Ovh, Google and Generic receive a `document_url` object.

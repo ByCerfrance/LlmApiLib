@@ -15,7 +15,7 @@ Send a prompt to OpenAI and print the answer. You will create three objects:
 Use PHP 8.3 or newer. These examples use Berlioz's PSR-18 client and its cURL adapter, so enable PHP's `curl` extension.
 
 ```shell
-composer require bycerfrance/llm-api-lib:dev-2.x berlioz/http-client
+composer require bycerfrance/llm-api-lib:^2.0 berlioz/http-client
 ```
 
 You can use another PSR-18 client in your application.
