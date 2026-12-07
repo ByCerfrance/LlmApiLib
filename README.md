@@ -1,85 +1,206 @@
-# LLM API Library — 2.x
+# LLM API Library
 
-Composable PHP 8.3+ clients for chat, tools, images, streaming and MCP. Providers handle protocols; executors bind models and run conversations. Applications own model selection.
+[![Latest Version](https://img.shields.io/packagist/v/bycerfrance/llm-api-lib.svg?style=flat-square)](https://github.com/ByCerfrance/LlmApiLib/releases)
+![PHP Version](https://img.shields.io/packagist/dependency-v/bycerfrance/llm-api-lib/php?style=flat-square)
+[![Software license](https://img.shields.io/github/license/ByCerfrance/LlmApiLib.svg?style=flat-square)](LICENSE)
+[![Build Status](https://img.shields.io/github/actions/workflow/status/ByCerfrance/LlmApiLib/tests.yml?branch=2.x&style=flat-square&label=tests)](https://github.com/ByCerfrance/LlmApiLib/actions/workflows/tests.yml?query=branch%3A2.x)
+[![Total Downloads](https://img.shields.io/packagist/dt/bycerfrance/llm-api-lib.svg?style=flat-square)](https://packagist.org/packages/bycerfrance/llm-api-lib)
 
-See [migration from 1.x](MIGRATION-2.x.md), [changelog](CHANGELOG.md), and [executable examples](examples/README.md).
+A PHP 8.3+ library to talk to language models from OpenAI, Mistral, Google, OVH and any OpenAI-compatible endpoint, through one API: conversations, tool calling, streaming, image generation, retries and failover, usage and cost tracking, MCP and OpenAPI tools.
 
-## Documentation
+It is framework-agnostic: you supply a PSR-18 HTTP client and, optionally, a PSR-3 logger.
 
-Start with [Getting started](docs/getting-started.md), then explore [Conversations](docs/conversations.md), [Tools](docs/tools.md), [Normalization](docs/normalization.md) and [Streaming](docs/streaming.md).
-
-The [documentation index](docs/README.md) links all guides, including providers, images, usage/pricing, MCP, OpenAPI and architecture. Guides use short explained examples; repository scripts run offline by default.
+Coming from 1.x? Read the [migration guide](MIGRATION-2.x.md).
 
 ## Installation
 
 ```shell
-composer require bycerfrance/llm-api-lib:dev-2.x
+composer require bycerfrance/llm-api-lib:^2.0
 ```
 
-Supply a PSR-18 HTTP client. Progressive HTTP streaming additionally requires ext-curl. OpenAPI tool discovery optionally requires `devizzent/cebe-php-openapi`.
+- PHP 8.3 or newer, and a PSR-18 HTTP client.
+- `ext-curl` for streaming.
+- Optional: `ext-fileinfo` to create content from files, `ext-gd` or `ext-imagick` to resize images, `devizzent/cebe-php-openapi` to use OpenAPI specifications as tools.
 
-## Chat
+## Quick start
+
+A **provider** speaks one API. A **model** names the model and, if you wish, describes it. A **chat** binds the two and runs conversations.
 
 ```php
 use ByCerfrance\LlmApiLib\Chat\Chat;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Provider\OpenAi\OpenAi;
 
-$chat = new Chat(new OpenAi($apiKey, $httpClient), new Model($modelName));
-$response = $chat->chat('Explain crop rotation briefly.');
+$chat = new Chat(new OpenAi($apiKey, $httpClient), new Model('gpt-4o'));
+
+$response = $chat->chat('Explain crop rotation in one sentence.');
+echo $response->getText();
+
+$next = $chat->chat($response->reply('Give an example.'));
+echo $next->getText();
+```
+
+`$httpClient` is any PSR-18 client. [Getting started](docs/getting-started.md) shows a complete setup.
+
+## What you can do
+
+### Give the model tools
+
+```php
+use ByCerfrance\LlmApiLib\Chat\ChatRequest;
+use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
+use ByCerfrance\LlmApiLib\Tool\Tool;
+use ByCerfrance\LlmApiLib\Tool\ToolCollection;
+
+$double = new Tool(
+    name: 'double',
+    description: 'Double an integer.',
+    parameters: [
+        'type' => 'object',
+        'properties' => ['value' => ['type' => 'integer']],
+        'required' => ['value'],
+    ],
+    callback: static fn (array $arguments): int => $arguments['value'] * 2,
+);
+
+$response = $chat->chat(new ChatRequest(
+    new Conversation(['Use the tool to double 21.']),
+    tools: new ToolCollection($double),
+));
 echo $response->getText();
 ```
 
-Use ChatRequest and Conversation for system instructions, continuation and independent branches. Optional settings remain null unless supplied; explicit zero is retained. Known model incompatibilities fail by default. Missing usage is unknown, not zero.
+The chat validates the arguments, runs the callback and sends the result back until the model answers. Remote tools from an [MCP server](docs/mcp.md) or an [OpenAPI specification](docs/openapi.md) are used the same way. See [Tools](docs/tools.md).
 
-## Main contracts
+### Display the answer as it arrives
 
-- **ChatInterface**: complete conversations; Chat owns sequential tool execution and history.
-- **ChatProviderInterface**: one provider turn. RetryProvider retries a turn; FailoverProvider tries application-ordered routes.
-- **ImageGeneratorInterface**: standalone images, independent of chat. Typed image retry, failover and usage decorators are available.
-- **StreamingChatInterface**: progressive events and an assembled final response. Close streams explicitly; retries stop once output has been emitted.
-- **UsageCollector**: detailed composites or compact snapshots. Pricing is separate and supports cache rates, unknown values and distinct currencies.
-- **MCP/OpenAPI**: reuse tool collections through ChatRequest. MCP supports opt-in progressive JSON/SSE responses.
-- **Normalization**: opt-in prompt and response pipelines preserve original history. `ImageGenerator` shares prompt normalization for text and reference assets. Text cleanup and JSON minification are configurable; image resizing selects optional Imagick or GD backends.
+```php
+use ByCerfrance\LlmApiLib\Chat\Streaming\ChatEventType;
+use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
 
-The library contains no labels, subjective quality tiers, scores or automatic model ranking: model selection belongs to the application.
+$chat = new StreamingChat(new OpenAi($apiKey, $httpClient), new Model('gpt-4o'));
+$stream = $chat->stream('Explain crop rotation in three sentences.');
 
-## Architecture
+try {
+    foreach ($stream as $event) {
+        if ($event->type === ChatEventType::TEXT_DELTA) {
+            echo $event->text;
+        }
+    }
+} finally {
+    $stream->close();
+}
+```
 
-Namespaces follow responsibilities: `Chat` (with `Conversation`, `Guard`, `Streaming`), `Content`, `Tool`, `Image`, `Normalization`, `Model`, `Usage`, `Provider`, `Mcp` and `OpenApi`. Each provider lives in its own namespace (`Provider\OpenAi`, `Provider\Google`…) and only depends on the core and the shared `Provider\OpenAiCompatible` protocol. These dependency rules are enforced by tests. See [Architecture](docs/architecture.md).
+The last event carries the complete response, with its usage. See [Streaming](docs/streaming.md).
 
-## Provider support
+### Survive a provider outage
 
-| Provider | Synchronous chat/tools | Streaming | Image generation |
-| --- | --- | --- | --- |
-| OpenAi | Yes | Text/tools | OpenAiImages, standalone generation and editing |
-| Mistral | OpenAI-compatible transport | Text/tools | Not advertised |
-| OVH | OpenAI-compatible transport | Text/tools | Not advertised |
-| Generic | OpenAI-compatible transport | Text/tools; in one piece if the endpoint does not stream | Not advertised |
-| Google | OpenAI compatibility endpoint | Text/tools | Not assumed |
-| GoogleNative | v1beta GenerateContent | Not advertised | Standalone generation and editing; conversational editing with native signatures |
+```php
+use ByCerfrance\LlmApiLib\Provider\FailoverProvider;
+use ByCerfrance\LlmApiLib\Provider\Mistral\Mistral;
+use ByCerfrance\LlmApiLib\Provider\ModelProvider;
+use ByCerfrance\LlmApiLib\Provider\RetryProvider;
 
-Options and capabilities depend on the selected model. See [Images](docs/images.md) for reference inputs and one-shot edits. Multiple chat choices, generated audio, image streaming and MCP stream resumption are not implemented.
+$routes = new FailoverProvider(
+    new RetryProvider(new OpenAi($openAiKey, $httpClient)),
+    new ModelProvider(new Mistral($mistralKey, $httpClient), new Model('mistral-large-latest')),
+);
+$chat = new Chat($routes, new Model('gpt-4o'));
+```
 
-## Examples and checks
+Rate limits, overloads and network failures are retried, then the next route is tried. An invalid key or request fails at once. See [Retries and failover](docs/retries-and-failover.md) and [Errors and refusals](docs/errors.md).
+
+### Track usage and cost
+
+```php
+use ByCerfrance\LlmApiLib\Usage\Pricing\Pricing;
+
+$model = new Model('gpt-4o', pricing: new Pricing('USD', input: 2.50, output: 10.00, cachedInput: 1.25));
+$response = (new Chat(new OpenAi($apiKey, $httpClient), $model))->chat('Hello');
+
+$usage = $response->getUsage();
+echo $usage->getTotalTokens() . ' tokens';
+
+$cost = $model->getPricing()->estimate($usage);
+echo $cost->amount . ' ' . $cost->currency;
+```
+
+A count the provider did not report is `null`, never zero, and so is a cost that depends on it. A `UsageCollector` adds up several calls; with `ObservedProvider` and `UsageObserver` it also counts failed attempts. See [Usage and pricing](docs/usage-and-pricing.md).
+
+### Generate images
+
+```php
+use ByCerfrance\LlmApiLib\Image\ImageGenerator;
+use ByCerfrance\LlmApiLib\Image\ImageRequest;
+use ByCerfrance\LlmApiLib\Provider\OpenAi\OpenAiImages;
+
+$generator = new ImageGenerator(new OpenAiImages($apiKey, $httpClient), new Model('gpt-image-1'));
+$response = $generator->generate(new ImageRequest('A red barn in a green field.', aspectRatio: '1:1'));
+
+file_put_contents('barn.png', $response->getImages()[0]->getBytes());
+```
+
+Reference images, editing and Gemini conversational editing are covered in [Images](docs/images.md).
+
+## Providers
+
+| Provider | Class | Chat and tools | Streaming | Images |
+| --- | --- | --- | --- | --- |
+| OpenAI | `OpenAi` | Yes | Yes | With `OpenAiImages`: generation and editing |
+| Mistral | `Mistral` | Yes | Yes | No |
+| OVH AI Endpoints | `Ovh` | Yes | Yes | No |
+| Google, OpenAI-compatible endpoint | `Google` | Yes | Yes | No |
+| Google, native Gemini API | `GoogleNative` | Yes | No | Generation, editing, conversational editing |
+| Any OpenAI-compatible endpoint | `Generic` | Yes | Yes; in one piece if the endpoint does not stream | No |
+
+What a call accepts also depends on the model: vision, documents, structured output and reasoning are not available everywhere. See [Providers](docs/providers.md) and [Models and options](docs/models-and-options.md).
+
+Not supported: several answers for one request, generated audio, image streaming.
+
+## Documentation
+
+| Guide | What you will learn |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | Install a client, configure credentials and get your first answer |
+| [Conversations](docs/conversations.md) | Add system instructions, continue a chat and create branches |
+| [Models and options](docs/models-and-options.md) | Declare capabilities, set options and request structured output |
+| [Tools](docs/tools.md) | Give a model a PHP function and understand the execution loop |
+| [Providers](docs/providers.md) | Choose an endpoint and separate providers from models |
+| [Retries and failover](docs/retries-and-failover.md) | Recover from transient failures and validate answers |
+| [Errors and refusals](docs/errors.md) | Find out why a call failed or was refused |
+| [Usage and pricing](docs/usage-and-pricing.md) | Track consumption and estimate costs |
+| [Streaming](docs/streaming.md) | Display text as it arrives |
+| [Images](docs/images.md) | Generate and edit images |
+| [Normalization](docs/normalization.md) | Clean prompts and answers, minify JSON, resize images |
+| [MCP](docs/mcp.md) and [OpenAPI](docs/openapi.md) | Use remote tools |
+| [Architecture](docs/architecture.md) | Find a class from its responsibility |
+
+The [changelog](CHANGELOG.md) lists what each version changes.
+
+## Examples
+
+The scripts in [examples/](examples/README.md) run without credentials or network access:
 
 ```shell
 composer install
-composer run test
-composer run analyse
 php examples/chat.php
 php examples/tools.php
-php examples/resilience.php
-php examples/usage.php
-php examples/normalization.php
-php examples/images.php
-php examples/google-images.php
 php examples/streaming.php
-php examples/mcp-sse.php
 ```
 
-Examples are offline by default. Image and streaming examples accept explicit `--live` execution with credentials. Deterministic tests cover wire formats, tools, forks, usage and cleanup; a local HTTP test verifies progressive delivery.
+`examples/README.md` describes the thirteen scripts and their optional `--live` mode.
 
-Run `php examples/image-normalization.php` for offline image resizing/conversion with either optional `ext-imagick` or `ext-gd` installed.
+## Contributing
 
-See [examples/README.md](examples/README.md) for configuration, accounting boundaries, recovery semantics and protocol limits. Historical release notes remain in [CHANGELOG-1.x.md](CHANGELOG-1.x.md).
+```shell
+composer run test      # PHPUnit
+composer run analyse   # PHPStan
+composer run format    # PHP CS Fixer
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+Released under the [MIT license](LICENSE).

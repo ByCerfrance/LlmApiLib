@@ -133,7 +133,7 @@ Keep the `finally` block even if you add `break` to the loop. `close()` immediat
 
 A provider may report a failure as an event of the stream, after a successful HTTP status: it becomes a `ProviderException` whose kind follows the error code (see [Errors and refusals](errors.md#failure-kinds)).
 
-RetryStreamingProvider retries transient failures only before the first event of the current provider turn. StreamingGuardChat checks the final response, but cannot retract text already shown. StreamingChatUsage records completed responses; place it inside a streaming guard to count rejected responses too.
+RetryStreamingProvider retries transient failures only before the first event of the current provider turn. StreamingGuardChat checks the final response, but cannot retract text already shown. StreamingChatUsage records completed responses, including a response rejected by a streaming guard, whichever of the two wraps the other.
 
 Ordinary synchronous decorators do not advertise streaming. There is no streaming failover, native Gemini streaming or image streaming in these contracts.
 

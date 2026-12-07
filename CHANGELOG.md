@@ -7,56 +7,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-07
+
+Version 2 separates providers, models and chat execution. It is not compatible with 1.x: follow the [migration guide](MIGRATION-2.x.md).
+
 ### Added
 
-- V2 chat with separate provider/executor contracts, immutable conversation history and request/response separation. Request, result and response contracts expose tool options, parsed invocations and provider turns, with per-turn results and token totals across all turns of one execution.
-- `ChatResponse::reply()` continues a conversation with the original request options, and `getText()` returns the answer text.
-- Executor defaults for maximum output tokens, sampling and reasoning effort, with per-request overrides. Per-call usage preserves unknown metrics and exposes provider response metadata.
-- Structured response formats, reasoning effort, service tier, seed and multimodal input support on `ChatRequest`, including OpenAI inline-PDF file mapping and normalization of individual multimodal contents into message part lists.
-- Shared `AbstractOpenAiCompatible` chat adapter and root-scoped payload builders for Mistral and Google compatibility options. Mistral answers returned as a list of reasoning and text chunks are reduced to their text, and the reasoning that led to tool calls is sent back with them.
-- Technical Model capabilities with unknown support, context/output limits, sampling constraints, and allowed parameter values; strict validation and explicitly observable parameter omission.
-- Chat-owned tool execution with JSON Schema argument validation (`opis/json-schema`), configurable error policy, iteration limits, injectable invocation registries and ChatTool delegation.
-- Typed provider retries, ordered single-turn failover, per-route model binding, explicit tool-free chat retries and response guards. Normalized provider failure categories, safe status/request/retry metadata, and bounded backoff with Retry-After support and injectable waiting. HTTP 408, 429 and 5xx responses are transient, except 501, 505, 506, 508, 510 and 511.
-- `FailureKind::CONTENT_REFUSED`, `FinishReason::RECITATION`, and `ProviderException::getFinishReason()`/`getProviderReason()` to identify refused or interrupted generations, for chat and images.
-- `ProviderException::getProviderParameter()` names the request field a provider rejected. Error codes are also read from Mistral and Google compatibility error bodies, and the error type is used when a provider gives no code.
-- `Chat\InterruptedChatInterface`: a chat execution that fails after completed provider turns (tool failure, iteration limit, provider failure on a later turn) carries those turns and the history reached. `ChatUsage` and `StreamingChatUsage` count them, and the history lets an application continue after a provider failure.
-- Immutable usage records, nested deduplicated composites, snapshots, compact accumulation, ChatUsage tracking and provider/tool execution observation. Reported failure usage is retained, and accounting boundaries prevent combining attempts with response totals.
-- Optional pricing supports cache-sensitive token rates, per-unit rates and explicit currencies. Unknown costs stay unknown. Equal input and cache rates allow estimates when cache counts are missing. Native Gemini output counts include explicitly reported thinking tokens.
-- Progressive cURL-multi chat streaming, incremental SSE decoding, fragmented tool-call assembly and final response/usage events, with explicit cancellation, pre-emission-only retries, and streaming guards/accounting. Every OpenAI-compatible provider streams: `OpenAi`, `Mistral`, `Ovh`, `Google` and `Generic`.
-- Opt-in progressive MCP Streamable HTTP JSON/SSE responses with strict correlation, notification callbacks, negotiated version headers and session cleanup.
-- Standalone image generation through `ImageGenerator`, independent of chat, with retry/failover/usage decorators and a portable `aspectRatio`. Reference images can be supplied as bytes or local files; `ImageAsset::fromLocalFile()` defers reading until the image is needed.
-- OpenAI GPT Image generation and editing with `OpenAiImages`: base64 output, `/v1/images/generations` for text-only requests and `/v1/images/edits` for reference inputs (models supporting image input), and the `size`, `quality`, `output_format`, `output_compression`, `background`, `moderation` and `complexity` options.
-- `GoogleNative` sends the request `ServiceTier` as the native Gemini `serviceTier` (flex, priority or standard).
-- `ChatResultInterface::getServiceTier()` reports the service tier that actually processed a turn, from OpenAI-compatible responses (including streams) and Gemini usage metadata.
-- Google native v1beta image support with `GoogleNative`: conversational generation/editing, output modalities, image settings and immutable protocol-scoped continuation preserving thought signatures; standalone generation, reference-guided generation and one-shot editing through `ImageGenerator`.
-- Opt-in prompt and response normalization for synchronous and streaming chats and standalone image requests, with typed interfaces, explicit input targets (including `IMAGE_PROMPT` and `IMAGE_REFERENCE`), per-content format declarations and original history/response retention.
-- Configurable text cleanup and JSON minification preserving JSON string contents and number representations, including JSON inside explicitly labeled closed fences of `TextFormat::MARKDOWN` contents.
-- Image resizing/conversion through optional GD and Imagick backends, automatic Imagick-first selection, EXIF orientation handling and explicit missing-extension errors on use. No image extension is required for normal library use.
-- `RawJsonContent` validates already-encoded JSON without re-encoding values and supports opt-in normalization.
-- Optional `TextContent` format metadata (`Content\TextFormat`, including `fromFile()`), with resolver > content > normalizer-default precedence.
-- Offline examples for chat, conversation branching, multimodal input, tools, resilience, streaming, MCP over SSE, usage, normalization and images, with opt-in live image generation.
+**Chat**
+- `Chat\Chat` binds a provider to a `Model\Model` and runs conversations. `ChatRequest` carries an immutable `Conversation` and the options; `ChatResponse` gives the final result, every provider turn and the token totals of the call.
+- `ChatResponse::reply()` continues a conversation with the options of the original request, `toConversation()` returns the history reached and `getText()` the answer text.
+- Defaults for maximum output tokens, sampling and reasoning effort on `Chat`, with per-request overrides.
+- `ReasoningEffort::MINIMAL`.
+- `Chat\InterruptedChatInterface`: a call that fails after completed provider turns (tool failure, iteration limit, provider failure on a later turn) carries those turns and the history reached, so usage is counted and the application can continue.
+
+**Providers**
+- `Provider\ChatProviderInterface`, which executes one turn, implemented by `OpenAi`, `Mistral`, `Google`, `Ovh`, `Generic` and the new `GoogleNative` (Gemini v1beta GenerateContent).
+- `RetryProvider`, `FailoverProvider` and `ModelProvider` (a model per failover route), with `Resilience\RetryPolicy`: bounded backoff, `Retry-After` support and injectable waiting.
+- Typed failures: `ProviderException::getKind()` returns a `FailureKind` (`TRANSPORT`, `RATE_LIMIT`, `UNAVAILABLE`, `AUTHENTICATION`, `INVALID_REQUEST`, `CONTENT_REFUSED`, `INVALID_RESPONSE`, `UNKNOWN`), with the status code, request ID, retry delay, reported usage, `getProviderReason()` (the provider's error code), `getProviderParameter()` (the rejected field) and `getFinishReason()`. An error object sent with a successful status, in a body or in a stream, gets the kind of its code.
+- `FinishReason::RECITATION`.
+- `ChatResultInterface::getServiceTier()` reports the tier that processed a turn. `GoogleNative` sends the request `ServiceTier` as the native Gemini tier.
+- `ParameterPolicy`: a parameter the model is declared not to support fails by default, or is omitted with a logged warning under `OMIT_UNSUPPORTED`.
+
+**Streaming**
+- `Chat\Streaming\StreamingChat::stream()` returns a `ChatStream` of `ChatEvent` objects (`ChatEventType`: text and tool fragments, tool execution, completed response), with explicit cancellation. `OpenAi`, `Mistral`, `Google`, `Ovh` and `Generic` stream; `GoogleNative` does not.
+- `Transport\CurlStreamingTransport` delivers the response progressively, with an idle timeout (`idleTimeoutMs`), a connection timeout and an optional limit on the whole transfer. Providers take it through an optional `streamingTransport` argument.
+- `stream()` answers in one piece when progressive delivery is not available: without the cURL extension, or when the endpoint answers plain JSON.
+- `RetryStreamingProvider` retries a turn only before its first event; `StreamingGuardChat` and `StreamingChatUsage` guard and count streamed chats.
+
+**Tools**
+- Tool arguments are validated against the tool's JSON Schema (`opis/json-schema`) before the callback runs.
+- `ToolErrorPolicy` (`STOP`, `RETURN_ERROR`) and injectable invocation registries.
+- MCP: Streamable HTTP answers in SSE as well as JSON, strict correlation, negotiated protocol version and notification callbacks. An SSE answer is read in one piece by default, or progressively with a streaming transport.
+
+**Images**
+- `Image\ImageGenerator` generates images independently of chat, with `RetryImageGenerator`, `FailoverImageGenerator` and `ImageUsage`, and a portable `aspectRatio`.
+- `OpenAiImages`: GPT Image generation and editing with reference images.
+- `GoogleNative`: generation, editing with reference images, and conversational editing that preserves thought signatures.
+- `Image\ImageAsset`, built with `fromBytes()`, `fromBase64()`, `fromUrl()` or `fromLocalFile()`, which reads the file only when the image is needed.
+
+**Usage and pricing**
+- `Usage\UsageCollector` with immutable records, snapshots and compact accumulation; `ChatUsage` counts responses, `ObservedProvider` with `UsageObserver` counts every provider attempt, failed ones included. `UsageBoundary` keeps the two from being mixed in one collector.
+- `Usage\Pricing\Pricing` estimates costs with cached-input rates, per-unit rates and explicit currencies. Unknown quantities and prices stay unknown.
+- Reasoning tokens are included in the output count for Gemini, on the native API and on the compatibility endpoint.
+- `Observation\ExecutionObserverInterface` receives provider attempts and tool executions (`ExecutionPhase`).
+
+**Content and normalization**
+- Opt-in prompt and response normalization for chats, streams and image requests: `PromptNormalizer` with explicit targets, `ResponseNormalizer`, text cleanup and JSON minification (`TextNormalizer`), image resizing and conversion through GD or Imagick (`ImageNormalizer`).
+- `RawJsonContent` for already-encoded JSON, and an optional `Content\TextFormat` on `TextContent`.
+- OpenAI receives documents as inline PDF files.
+
+**Documentation**
+- Guides in `docs/`, and thirteen examples in `examples/` that run offline.
 
 ### Changed
 
-- Namespaces reorganized by responsibility and module: `Chat\Conversation`, `Chat\Guard`, `Chat\Streaming`, `Chat\ResponseFormat`, `Content`, `Tool`, `OpenApi`, `Usage\Pricing`, and one namespace per provider (`Provider\OpenAi`, `Provider\Google`, `Provider\Mistral`, `Provider\Ovh`, `Provider\OpenAiCompatible`). The `Completion` and `Guard` root namespaces are removed. See the migration guide for the mapping.
-- `Mcp\AbstractServer` becomes `Tool\AbstractLazyToolCollection`, shared by MCP and OpenAPI.
-- Tool calls require JSON object arguments and retain their original representation. Assistant messages retain text alongside invocations. Tool callbacks now preserve scalar results and serialize objects through their public contracts; media content is rejected as a tool result; see [supported return values](docs/tools.md#callback-return-values).
-- `Provider\OpenAi\OpenAi` now implements `ChatProviderInterface` instead of `LlmInterface`. Configure it with credentials and an HTTP client, then compose it with `Chat\Chat` and `Model\Model` to execute conversations. New types use their final domain namespaces directly.
-- OVH, Mistral, Google, and Generic now use the same separated provider/executor API. Generic retains its full custom endpoint configuration.
-- `ImageUrlContent::fromGdImage()` treats `maxSize` as an upper bound: an image already within it is no longer enlarged.
-- Explicit incompatible Mistral reasoning options and competing Google reasoning configurations now fail validation instead of silently changing behavior. An unsupported service tier (Mistral, or a Model constraint) is a processing preference: it is omitted with a warning under every parameter policy rather than failing the request. Unknown Google model sampling support does not trigger blanket parameter stripping.
-- `BuildContext` accepts only the new provider/model contracts. GuardException carries a ChatResponseInterface.
-- `psr/log` (`^2.0 || ^3.0`) is now a declared runtime dependency for the optional PSR-3 logger parameters.
-- Input capability `IMAGE` is renamed to `VISION`; image generation uses the separate `IMAGE_OUTPUT` capability. Subjective/ambiguous `CODE`, `OCR`, and `MULTIMODAL` cases are removed.
-- Documents no longer imply OCR capability. Known unsupported parameters fail by default instead of being silently stripped; nested schema properties are preserved.
-- Composite finish reasons such as `content_filter: RECITATION` parse to the new `FinishReason::RECITATION` instead of `CONTENT_FILTER`.
+**Structure**
+- Namespaces follow responsibilities: `Chat` (with `Conversation`, `Guard`, `Streaming`, `ResponseFormat`), `Content`, `Tool`, `Image`, `Model`, `Usage`, `OpenApi`, and one namespace per provider. The `Completion` and `Guard` root namespaces are gone.
+- Providers no longer own a model. Their constructors take `(apiKey, client, id, extraBody, logger, parameterPolicy, streamingTransport)`; `Generic` takes the endpoint first. The default provider ID is the class name, without the model.
+- `Retry`, `Guard` and `FinishReasonGuard` become `RetryProvider` and `RetryChat`, `GuardChat` and `FinishReasonGuardChat`. `LlmTool` becomes `ChatTool`.
+- Renamed: `RoleEnum` to `Role`, `Model\CapabilityRequirement` to `CapabilityRequirementInterface`, `ResponseFormat\TextFormat` to `TextResponseFormat`, `Capability::IMAGE` to `VISION`, `Mcp\AbstractServer` to `Tool\AbstractLazyToolCollection`, `Usage\Usage` and `UsageInterface` to `Usage\TokenUsage` and `TokenUsageInterface`, `Payload\Builder\MistralCompletionBuilder` to `Provider\Mistral\MistralChatBuilder`.
+- Payload builders receive a `Payload\ChatPayload` for the root of a request, where 1.x passed the `Completion`.
+- `psr/log` and `opis/json-schema` are runtime dependencies.
+
+**Requests and options**
+- No default output limit: 1.x always sent a limit of 1000 tokens. Unset temperature and top-p are not sent.
+- The `ChatRequest` constructor argument for top-p is `topP` (`top_p` on `Completion`).
+- `chat()` takes only the request; the logger is given to the provider.
+- The service tier is set per request, not on the provider.
+- `extraBody` cannot replace a field the library sets.
+- A parameter the model is declared not to support fails instead of being removed. An unsupported service tier is omitted with a warning.
+- Mistral sends `high` for every reasoning effort except `NONE`, with a warning when the level changes; 1.x lowered `MEDIUM` and `LOW` to `none`. Mistral also receives `seed` as `random_seed` and a document URL as a string.
+- The Google compatibility endpoint rejects `seed`, and a reasoning effort combined with a thinking level or budget in `extraBody`.
+
+**Responses and failures**
+- Token counts are nullable: an unknown count is `null`, not zero.
+- Retries and failover act on transient failures only (transport, rate limit, unavailable service). 1.x retried any `RuntimeException` and failed over on any `Throwable`.
+- Retry defaults are 3 attempts, a 500 ms first delay doubled at each attempt, and a 30 s maximum delay (1.x: 2 attempts, 5 s, constant). `RetryChat` refuses requests with tools.
+- Failover routes are tried in the order given. They are no longer filtered by capabilities: a request that the model of a route is declared not to support fails.
+- HTTP 408, 429 and 5xx are transient, except 501, 505, 506, 508, 510 and 511. A 4xx with a moderation code is `CONTENT_REFUSED`.
+- A refusal or a token-limit cut before any content is a failure, where 1.x returned an empty answer. So is a Mistral finish reason of `error`. `content_filter: RECITATION` parses to `FinishReason::RECITATION`.
+- `GuardException::getMessage()` is a fixed text; the guard's own exception is in `getPrevious()`. It carries a `ChatResponseInterface`. `FinishReasonGuardChat` also rejects `RECITATION` by default.
+- The second argument of the `ProviderException` constructor is the code, where 1.x took the body.
+
+**Tools, MCP and OpenAPI**
+- A request takes one `ToolCollectionInterface`; `withTools()` is no longer variadic.
+- `FilteredToolCollection` takes `include` and `exclude` lists instead of one list with `!` prefixes. An empty `include` list exposes no tool, exclusions always apply, and a name that no exposed tool can have is rejected.
+- `ToolCall` exposes `getId()`, `getName()`, `getArguments()` and `getAdditionalFields()` instead of public properties. The arguments of a call received from a provider must be a JSON object. `ToolCollectionInterface::execute()` names its parameter `$call`.
+- An exception thrown by a tool callback is wrapped; the original is in `getPrevious()`.
+- Tool callbacks keep scalar results instead of casting them to arrays, and serialize objects through their public contracts. Media content is rejected as a tool result. See [callback return values](docs/tools.md#callback-return-values).
+- MCP and OpenAPI tool names are exposed with letters, digits, `_` and `-` only, in at most 64 characters; discovery fails when two tools get the same name.
+- MCP and OpenAPI discovery and transport failures, and malformed tool definitions, are `RuntimeException`.
+- OpenAPI: for POST, PUT and PATCH, arguments the operation does not declare are rejected, unless the body schema allows additional properties or declares no property. An operation without a JSON request body sends no body.
+- The MCP client reports the library version read from Composer.
+
+**Messages and content**
+- `new Message()` rejects the roles `ASSISTANT` and `TOOL`: use `AssistantMessage` and `ToolResult`. `AssistantMessage` rejects a tool call that is not a `ToolCall`, and keeps its text alongside tool calls.
+- `fromFile()` on `TextContent`, `ImageUrlContent` and `DocumentUrlContent` reads local regular files only.
+- `TextContent` placeholders are replaced in a single pass.
+- `ImageUrlContent::fromGdImage()` treats `maxSize` as an upper bound.
+- `TextResponseFormat` is readonly. `Content\FileContentTrait` is internal.
+
+**Models**
+- `Model\Model` replaces `ModelInfo`: capabilities left out are unknown, costs move to an optional `Pricing`, `stripFields` becomes `unsupportedParameters`, and the public properties become getters.
+- Image input is the capability `VISION`; image generation is `IMAGE_OUTPUT`. A document no longer implies OCR.
 
 ### Removed
 
-- V1 Llm facade/decorators, Completion request/response inheritance, AbstractProvider, LlmTool and mutable Usage counters.
-- ModelInfo, application labels, quality/cost tiers, scoring and built-in selection strategies. Applications configure ordered executors and technical Model metadata.
-- `Choice` and `Choices` multiple-choice containers.
-- `ProviderException` response body retention (`getBody()`, `truncateBody()`, `MAX_BODY_LENGTH`): error bodies may echo submitted content.
+- `Llm`, `LlmInterface`, `Completion`, `CompletionInterface`, `CompletionResponse`, `CompletionResponseInterface`, `AbstractProvider`, `LlmDecoratorTrait`, the `getExtraBody()` method of providers and their mutable usage counters.
+- Labels, quality and cost tiers, scores and selection strategies: the application chooses its models.
+- `Completion::withModel()`: a chat has one model.
+- `Choice` and `Choices`: a turn returns one assistant message.
+- `MessageFactory` and `ContentFactory`.
+- `ReasoningEffort::fallback()` and `ServiceTier::fallback()`.
+- `Capability::defaults()`, `Capability::multipleFromString()` and the cases `CODE`, `OCR`, `MULTIMODAL` and `VIDEO`.
+- `ProviderException::getBody()`: an error body may echo submitted content.
+- `Payload\Builder\TuningStripBuilder`.
+- `Usage::addUsage()`, `addTokens()` and `jsonSerialize()`: add usages with `TokenUsage::sum()`.
 
 ## Older releases
 
