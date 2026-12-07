@@ -70,9 +70,9 @@ abstract class AbstractImageNormalizer implements ImageNormalizerInterface
         }
 
         if ($image instanceof ImageContent) {
-            $asset = $this->normalize($image->image);
+            $asset = $this->normalize($image->getImage());
 
-            return $asset === $image->image ? $image : $this->remember($image, new ImageContent($asset));
+            return $asset === $image->getImage() ? $image : $this->remember($image, new ImageContent($asset));
         }
         $bytes = $this->getBytes($image);
 

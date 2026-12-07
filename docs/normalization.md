@@ -344,8 +344,8 @@ $normalizer = new ImageNormalizer(
     format: 'webp',
 );
 $normalized = $normalizer->normalize($original);
-echo $normalized->image->getMimeType() . PHP_EOL;
-echo strlen($normalized->image->getBytes()) . ' output bytes' . PHP_EOL;
+echo $normalized->getImage()->getMimeType() . PHP_EOL;
+echo strlen($normalized->getImage()->getBytes()) . ' output bytes' . PHP_EOL;
 ```
 
 A 2400 × 1600 image becomes 1024 × 682 (integer dimensions are rounded down), with its

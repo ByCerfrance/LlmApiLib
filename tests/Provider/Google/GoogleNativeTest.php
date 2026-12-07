@@ -168,7 +168,7 @@ class GoogleNativeTest extends TestCase
         $this->assertSame('1K', $requests[0]['body']['generationConfig']['imageConfig']['imageSize']);
         $parts = iterator_to_array($first->getResult()->getMessage()->getContent(), false);
         $this->assertInstanceOf(TextContent::class, $parts[0]);
-        $this->assertSame('initial', $parts[1]->image->getBytes());
+        $this->assertSame('initial', $parts[1]->getImage()->getBytes());
         $this->assertSame(30, $first->getUsage()->getTotalTokens());
         $native = $first->getResult()->getMessage()->getNativeContent();
         $native['parts'][1]->thoughtSignature = 'mutated';
@@ -636,8 +636,8 @@ class GoogleNativeTest extends TestCase
         ], $requests)), new Model('model'));
         $parts = iterator_to_array($chat->chat('Draw')->getResult()->getMessage()->getContent(), false);
         $this->assertInstanceOf(ImageContent::class, $parts[0]);
-        $this->assertSame('https://example.test/image.png', $parts[0]->image->getUrl());
-        $this->assertSame('image/png', $parts[0]->image->getMimeType());
+        $this->assertSame('https://example.test/image.png', $parts[0]->getImage()->getUrl());
+        $this->assertSame('image/png', $parts[0]->getImage()->getMimeType());
 
         try {
             $chat->chat('Draw');
