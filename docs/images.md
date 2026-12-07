@@ -212,7 +212,7 @@ $edited = $chat->chat($first->reply('Make the barn red.'));
 
 foreach ($edited->getResult()->getMessage()->getContent() as $part) {
     if ($part instanceof ImageContent) {
-        echo 'Image part: ' . ($part->image->getMimeType() ?? 'unknown MIME type') . PHP_EOL;
+        echo 'Image part: ' . ($part->getImage()->getMimeType() ?? 'unknown MIME type') . PHP_EOL;
     }
 }
 ```

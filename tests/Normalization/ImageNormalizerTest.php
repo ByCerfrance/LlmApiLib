@@ -99,12 +99,12 @@ class ImageNormalizerTest extends TestCase
             $normalizer = new $class(maxWidth: 100, maxHeight: 100, quality: 70, format: $format);
             $output = $normalizer->normalize($input);
             self::assertInstanceOf(ImageContent::class, $output);
-            self::assertSame('image/' . $format, $output->image->getMimeType());
-            $size = getimagesizefromstring($output->image->getBytes());
+            self::assertSame('image/' . $format, $output->getImage()->getMimeType());
+            $size = getimagesizefromstring($output->getImage()->getBytes());
             self::assertSame([40, 20, 'image/' . $format], [$size[0], $size[1], $size['mime']]);
             self::assertSame($output, $normalizer->normalize($output));
         }
-        self::assertSame(self::png(), $input->image->getBytes());
+        self::assertSame(self::png(), $input->getImage()->getBytes());
         self::assertSame($input, (new $class(maxWidth: 100))->normalize($input));
     }
 
@@ -123,8 +123,8 @@ class ImageNormalizerTest extends TestCase
             file_put_contents($path, self::png());
             $input = new ImageContent(ImageAsset::fromLocalFile($path, 'image/png'));
             $output = $normalizer->normalize($input);
-            self::assertSame([10, 5], array_slice(getimagesizefromstring($output->image->getBytes()), 0, 2));
-            self::assertNull($output->image->getLocalPath());
+            self::assertSame([10, 5], array_slice(getimagesizefromstring($output->getImage()->getBytes()), 0, 2));
+            self::assertNull($output->getImage()->getLocalPath());
             self::assertSame(self::png(), file_get_contents($path));
         } finally {
             unlink($path);
@@ -153,13 +153,13 @@ class ImageNormalizerTest extends TestCase
     public function testExifOrientationIsAppliedBeforeResizing(string $class): void
     {
         $this->requireBackend($class);
-        $jpeg = (new $class(format: 'jpeg'))->normalize(new ImageContent(ImageAsset::fromBytes(self::png(), 'image/png')))->image->getBytes();
+        $jpeg = (new $class(format: 'jpeg'))->normalize(new ImageContent(ImageAsset::fromBytes(self::png(), 'image/png')))->getImage()->getBytes();
         $tiff = "II\x2a\0" . pack('V', 8) . pack('v', 1) . pack('vvVvvV', 0x0112, 3, 1, 6, 0, 0);
         $exif = "Exif\0\0" . $tiff;
         $oriented = substr($jpeg, 0, 2) . "\xff\xe1" . pack('n', strlen($exif) + 2) . $exif . substr($jpeg, 2);
         $output = (new $class(maxHeight: 10, format: 'png'))->normalize(new ImageContent(ImageAsset::fromBytes($oriented, 'image/jpeg')));
-        self::assertSame([5, 10], array_slice(getimagesizefromstring($output->image->getBytes()), 0, 2));
-        self::assertSame(1, ImageOrientation::read($output->image->getBytes(), 'png'));
+        self::assertSame([5, 10], array_slice(getimagesizefromstring($output->getImage()->getBytes()), 0, 2));
+        self::assertSame(1, ImageOrientation::read($output->getImage()->getBytes(), 'png'));
     }
 
     public function testAutomaticSelectionPrefersImagickThenGd(): void
@@ -168,7 +168,7 @@ class ImageNormalizerTest extends TestCase
         $image = new ImageContent(ImageAsset::fromBytes(self::png(), 'image/png'));
         $expected = extension_loaded('imagick') ? new ImagickImageNormalizer(maxWidth: 10) : new GdImageNormalizer(maxWidth: 10);
         $actual = (new ImageNormalizer(maxWidth: 10))->normalize($image);
-        self::assertSame($expected->normalize($image)->image->getBytes(), $actual->image->getBytes());
+        self::assertSame($expected->normalize($image)->getImage()->getBytes(), $actual->getImage()->getBytes());
     }
 
     #[DataProvider('backends')]
@@ -182,7 +182,7 @@ class ImageNormalizerTest extends TestCase
         self::assertSame([10, 5], array_slice(getimagesizefromstring($output->getBytes()), 0, 2));
         self::assertSame($output, $normalizer->normalize($input));
         self::assertSame($output, $normalizer->normalize($output));
-        self::assertSame($output, $normalizer->normalize(new ImageContent($input))->image);
+        self::assertSame($output, $normalizer->normalize(new ImageContent($input))->getImage());
         self::assertSame(self::png(), $input->getBytes());
         $remote = ImageAsset::fromUrl('https://example.invalid/image.png');
         self::assertSame($remote, $normalizer->normalize($remote));
@@ -220,7 +220,7 @@ class ImageNormalizerTest extends TestCase
             $bytes = "\x89PNG\r\n\x1a\n" . self::chunk('IHDR', pack('NNCCCCC', 40, 20, 8, 6, 0, 0, 0))
                 . self::chunk('eXIf', $exif) . self::chunk('IDAT', gzcompress($pixels)) . self::chunk('IEND', '');
             $output = (new $class(maxWidth: 10, maxHeight: 10))->normalize(new ImageContent(ImageAsset::fromBytes($bytes, 'image/png')));
-            $decoded = imagecreatefromstring($output->image->getBytes());
+            $decoded = imagecreatefromstring($output->getImage()->getBytes());
             $color = imagecolorsforindex($decoded, imagecolorat($decoded, 0, 0));
 
             foreach (['red' => 16, 'green' => 8, 'blue' => 0] as $channel => $shift) {
@@ -234,7 +234,7 @@ class ImageNormalizerTest extends TestCase
     public function testAnimatedWebpIsRejected(string $class): void
     {
         $this->requireBackend($class);
-        $webp = (new $class(format: 'webp'))->normalize(new ImageContent(ImageAsset::fromBytes(self::png(), 'image/png')))->image->getBytes();
+        $webp = (new $class(format: 'webp'))->normalize(new ImageContent(ImageAsset::fromBytes(self::png(), 'image/png')))->getImage()->getBytes();
         $body = substr($webp, 8) . 'ANIM' . pack('V', 6) . str_repeat("\0", 6);
         $animated = 'RIFF' . pack('V', strlen($body)) . $body;
         $this->expectException(RuntimeException::class);

@@ -14,6 +14,13 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(ImageAsset::class)]
 class ImageContentTest extends TestCase
 {
+    public function testGetImageReturnsTheAsset(): void
+    {
+        $asset = ImageAsset::fromBytes('bytes', 'image/png');
+
+        $this->assertSame($asset, (new ImageContent($asset))->getImage());
+    }
+
     public function testLocalFileIsReadWhenSerialized(): void
     {
         $content = new ImageContent(ImageAsset::fromLocalFile(__DIR__ . '/image.png', 'image/png'));

@@ -10,8 +10,13 @@ use Override;
 
 readonly class ImageContent implements ContentInterface
 {
-    public function __construct(public ImageAsset $image)
+    public function __construct(private ImageAsset $image)
     {
+    }
+
+    public function getImage(): ImageAsset
+    {
+        return $this->image;
     }
 
     #[Override]

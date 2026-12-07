@@ -30,7 +30,7 @@ $normalizer = match ($backend) {
     default => throw new InvalidArgumentException('Backend must be auto, gd or imagick.'),
 };
 $normalized = $normalizer->normalize($original);
-$output = $normalized->image->getBytes();
+$output = $normalized->getImage()->getBytes();
 $size = getimagesizefromstring($output);
 echo sprintf("Original: %d x %d, %s, %d bytes\n", $info[0], $info[1], $info['mime'], strlen($bytes));
 echo sprintf("Normalized: %d x %d, %s, %d bytes\n", $size[0], $size[1], $size['mime'], strlen($output));
