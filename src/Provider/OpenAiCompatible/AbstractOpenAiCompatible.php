@@ -178,7 +178,7 @@ abstract readonly class AbstractOpenAiCompatible implements StreamingChatProvide
         $response = $this->transport->send($this->id, $httpRequest);
         $requestId = ProviderException::requestIdFrom($response->getHeaderLine(...));
 
-        return $this->parseCompletion($this->transport->decode($response, $this->id), $requestId);
+        return $this->parseCompletion($this->transport->decode($this->id, $response), $requestId);
     }
 
     /**
@@ -188,7 +188,7 @@ abstract readonly class AbstractOpenAiCompatible implements StreamingChatProvide
      */
     private function parseCompletionBody(#[SensitiveParameter] string $body, ?string $requestId): ChatResultInterface
     {
-        return $this->parseCompletion($this->transport->decodeBody($body, $this->id, $requestId), $requestId);
+        return $this->parseCompletion($this->transport->decodeBody($this->id, $body, $requestId), $requestId);
     }
 
     /**

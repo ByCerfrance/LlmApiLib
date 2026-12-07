@@ -224,7 +224,7 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
             throw new InvalidArgumentException('Tool choice requires native tool declarations.');
         }
         $response = $this->transport->post($this->id, $this->endpoint($request->getModel()->getName()), $body, ['x-goog-api-key' => $this->apiKey]);
-        $data = $this->transport->decode($response, $this->id);
+        $data = $this->transport->decode($this->id, $response);
         $stopped = $this->interruption($data, $response->getHeaderLine('x-request-id') ?: null, partialAllowed: true);
 
         if ($stopped !== null) {
@@ -375,7 +375,7 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         }
         $body = ['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => $config];
         $response = $this->transport->post($this->id, $this->endpoint($request->getModel()->getName()), $body, ['x-goog-api-key' => $this->apiKey]);
-        $data = $this->transport->decode($response, $this->id);
+        $data = $this->transport->decode($this->id, $response);
         $requestId = $response->getHeaderLine('x-request-id') ?: null;
         // An interrupted generation (safety, token limit...) may hold a partial image or none: never report it as a success.
         $stopped = $this->interruption($data, $requestId, partialAllowed: false);

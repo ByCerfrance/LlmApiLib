@@ -70,7 +70,7 @@ OpenApi ────────────────────────
 
 - **Specific to one provider** — its request mapping, payload builder, response parsing or configuration — goes in that provider's namespace. Example: `Provider\OpenAi\OpenAiChatBuilder` sends documents as inline PDF files, `Provider\Mistral\MistralChatBuilder` maps `max_tokens`.
 - **Shared by OpenAI-compatible endpoints** goes in `Provider\OpenAiCompatible`. It must not know its consumers: a provider customizes the protocol by overriding `getPayloadBuilders()`, not by being tested with `instanceof`.
-- **Needed by every provider implementation** — contracts, `ProviderException`, `JsonTransport`, retry and failover decorators — stays directly in `Provider`.
+- **Needed by every provider implementation** — contracts, `ProviderException`, retry and failover decorators — stays directly in `Provider`. So does `JsonTransport`, the JSON transport of the library's own providers: it is `@internal`, and a third-party provider builds the same failures with `ProviderException::fromResponse()`.
 - **Provider-independent mechanisms** stay in their core namespace: `Payload\PayloadBuilder` and `Payload\ModelChatBuilder` are used by both the compatible and the native Google protocols.
 - **Remote tool sources** extend `Tool\AbstractLazyToolCollection`, which discovers tools on first access.
 

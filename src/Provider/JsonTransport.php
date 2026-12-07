@@ -14,9 +14,12 @@ use Psr\Http\Message\ResponseInterface;
 use SensitiveParameter;
 
 /**
- * Single-request JSON transport shared by provider implementations.
+ * Single-request JSON transport shared by the providers of this library.
  *
  * Transport errors and unsuccessful statuses become normalized ProviderException failures.
+ *
+ * @internal Not covered by the compatibility promise. A third-party provider builds the same failures with
+ *     ProviderException::fromResponse().
  */
 readonly class JsonTransport
 {
@@ -81,11 +84,11 @@ readonly class JsonTransport
      * @return array<mixed>
      * @throws ProviderException
      */
-    public function decode(ResponseInterface $response, string $provider): array
+    public function decode(string $provider, ResponseInterface $response): array
     {
         return $this->decodeBody(
-            (string) $response->getBody(),
             $provider,
+            (string) $response->getBody(),
             ProviderException::requestIdFrom($response->getHeaderLine(...)),
         );
     }
@@ -96,7 +99,7 @@ readonly class JsonTransport
      * @return array<mixed>
      * @throws ProviderException
      */
-    public function decodeBody(#[SensitiveParameter] string $body, string $provider, ?string $requestId = null): array
+    public function decodeBody(string $provider, #[SensitiveParameter] string $body, ?string $requestId = null): array
     {
         try {
             $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);

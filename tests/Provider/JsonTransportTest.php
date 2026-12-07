@@ -113,8 +113,8 @@ class JsonTransportTest extends TestCase
     {
         $transport = new JsonTransport($this->createStub(ClientInterface::class));
 
-        $this->assertSame(['a' => 1], $transport->decode(new Response('{"a":1}'), 'provider'));
-        $this->assertSame(['a' => 1], $transport->decodeBody('{"a":1}', 'provider'));
+        $this->assertSame(['a' => 1], $transport->decode('provider', new Response('{"a":1}')));
+        $this->assertSame(['a' => 1], $transport->decodeBody('provider', '{"a":1}'));
     }
 
     #[TestWith(['{"secret":', 'The provider returned invalid JSON.'])]
@@ -123,8 +123,8 @@ class JsonTransportTest extends TestCase
     {
         $transport = new JsonTransport($this->createStub(ClientInterface::class));
         $attempts = [
-            static fn (): array => $transport->decode(new Response($body, headers: ['x-request-id' => 'req-1']), 'provider'),
-            static fn (): array => $transport->decodeBody($body, 'provider', 'req-1'),
+            static fn (): array => $transport->decode('provider', new Response($body, headers: ['x-request-id' => 'req-1'])),
+            static fn (): array => $transport->decodeBody('provider', $body, 'req-1'),
         ];
 
         foreach ($attempts as $attempt) {

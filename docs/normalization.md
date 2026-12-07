@@ -208,7 +208,7 @@ Only user messages and tool results are selected here. A JSON assistant answer i
 | `PromptTarget::IMAGE_PROMPT` | The text prompt of an `ImageRequest` |
 | `PromptTarget::IMAGE_REFERENCE` | Ordered reference images of an `ImageRequest` |
 
-`PromptNormalizer` defaults to an empty target list. `Chat` defaults to `NullPromptNormalizer` and `NullResponseNormalizer`, which return the original objects unchanged.
+`PromptNormalizer` requires its target list: nothing is normalized outside the listed targets, and an empty list normalizes nothing. `Chat` defaults to `NullPromptNormalizer` and `NullResponseNormalizer`, which return the original objects unchanged.
 
 Image-request targets do not select chat messages, and chat-message targets do not select
 image-generation inputs. One normalizer can select both kinds explicitly.
