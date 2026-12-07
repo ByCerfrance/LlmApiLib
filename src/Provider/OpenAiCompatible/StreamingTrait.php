@@ -23,6 +23,8 @@ use Stringable;
  * Progressive chat completions over server-sent events: the stream() of AbstractOpenAiCompatible.
  *
  * Kept apart for readability. It relies on the members of that class, among which its optional streaming transport.
+ *
+ * @internal Use AbstractOpenAiCompatible; the trait is not covered by the compatibility promise.
  */
 trait StreamingTrait
 {
@@ -61,9 +63,10 @@ trait StreamingTrait
                     $requestId ?? '',
                 );
             }
-            $contentType = strtolower($response->getHeaderLine('Content-Type'));
+            // The media type alone: "application/jsonl" is not JSON, and parameters such as the charset do not matter.
+            $mediaType = strtolower(trim(explode(';', $response->getHeaderLine('Content-Type'), 2)[0]));
 
-            if (str_starts_with($contentType, 'application/json')) {
+            if ($mediaType === 'application/json') {
                 // The endpoint ignored the stream option and answered like a synchronous completion.
                 $body = '';
 
@@ -79,10 +82,11 @@ trait StreamingTrait
                 return;
             }
 
-            if (!str_starts_with($contentType, 'text/event-stream')) {
+            if ($mediaType !== 'text/event-stream') {
                 throw new ProviderException('Expected an SSE response.', kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
             }
-            $message = ['role' => 'assistant', 'content' => ''];
+            // The content stays null until a text delta arrives, as in a synchronous answer without text.
+            $message = ['role' => 'assistant', 'content' => null];
             $tools = [];
             $usage = null;
             $model = null;
@@ -102,8 +106,13 @@ trait StreamingTrait
                 }
                 $data = json_decode($event->data, true, flags: JSON_THROW_ON_ERROR);
 
-                if (!is_array($data) || isset($data['error'])) {
+                if (!is_array($data)) {
                     throw new ProviderException('Invalid streamed response.', kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
+                }
+
+                if (isset($data['error'])) {
+                    // The status was already sent: the provider reports the failure as an event.
+                    throw ProviderException::fromErrorObject($this->getId(), $data, $requestId ?? '');
                 }
                 $model = $data['model'] ?? $model;
                 $tier = $data['service_tier'] ?? $tier;
@@ -148,7 +157,7 @@ trait StreamingTrait
                         if (!is_string($delta['content'])) {
                             throw new JsonException('Expected text delta.');
                         }
-                        $message['content'] .= $delta['content'];
+                        $message['content'] = ($message['content'] ?? '') . $delta['content'];
 
                         if ($delta['content'] !== '') {
                             yield new ProviderStreamEvent(ProviderStreamEventType::TEXT_DELTA, $delta['content']);
@@ -210,16 +219,10 @@ trait StreamingTrait
             ksort($tools);
             $message['tool_calls'] = array_values($tools);
             $message = $this->completeStreamMessage($message, $state);
-
-            try {
-                $result = $this->parseResult(array_filter([
-                    'choices' => [['message' => $message, 'finish_reason' => $finish]], 'usage' => $usage, 'model' => $model, 'service_tier' => $tier,
-                ], static fn (mixed $value): bool => $value !== null), $requestId);
-            } catch (ProviderException $failure) {
-                throw $failure;
-            } catch (RuntimeException $failure) {
-                throw new ProviderException('Invalid completed stream response.', previous: $failure, kind: FailureKind::INVALID_RESPONSE, requestId: $requestId, providerId: $this->getId());
-            }
+            // The same shape and the same parsing as a synchronous completion, so that both give the same turn.
+            $result = $this->parseCompletion(array_filter([
+                'choices' => [['message' => $message, 'finish_reason' => $finish]], 'usage' => $usage, 'model' => $model, 'service_tier' => $tier,
+            ], static fn (mixed $value): bool => $value !== null), $requestId);
             yield new ProviderStreamEvent(ProviderStreamEventType::TURN_COMPLETED, result: $result);
         } catch (ProviderException $failure) {
             throw $failure;
@@ -236,7 +239,11 @@ trait StreamingTrait
         }
     }
 
-    /** Whether the default transport can deliver a response progressively; it needs the cURL extension. */
+    /**
+     * Whether the default transport can deliver a response progressively; it needs the cURL extension.
+     *
+     * @internal Test seam, not an extension point.
+     */
     protected function supportsProgressiveDelivery(): bool
     {
         return extension_loaded('curl');

@@ -54,6 +54,8 @@ Other failures are plain `RuntimeException`s:
 | `INVALID_RESPONSE` | The answer cannot be used: malformed, empty, or interrupted | No |
 | `UNKNOWN` | HTTP 501 or 505 (unsupported functionality or HTTP version), 506 or 508 (server configuration or loop), 510 or 511 (extension or network authentication required), or any unclassified failure | No |
 
+An error that a provider sends as an event of a stream, after a successful HTTP status, gets the kind of the status its code usually comes with: `RATE_LIMIT` for a rate-limit code, `UNAVAILABLE` for an overload or server-error code, `CONTENT_REFUSED` for a moderation code, `INVALID_REQUEST` for an invalid-request type, `UNKNOWN` otherwise. Its `getCode()` is `0`, and its message reads `Provider "OpenAi" reported an error (rate_limit_exceeded).`
+
 Retries and failover only act on transient failures: a refused prompt is neither retried nor sent to the next route.
 
 ## Finish reasons

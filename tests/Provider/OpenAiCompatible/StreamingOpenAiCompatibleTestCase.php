@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace ByCerfrance\LlmApiLib\Tests\Provider\OpenAiCompatible;
 
+use Berlioz\Http\Message\Response;
 use ByCerfrance\LlmApiLib\Chat\ChatRequest;
 use ByCerfrance\LlmApiLib\Chat\Conversation\Conversation;
+use ByCerfrance\LlmApiLib\Chat\FinishReason;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
+use ByCerfrance\LlmApiLib\Content\NullContent;
+use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
@@ -219,9 +223,20 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
         $this->assertTrue($response->closed);
     }
 
-    public function testSuccessfulResponseThatIsNeitherAnEventStreamNorJsonFails(): void
+    /** @return iterable<string, array{string}> */
+    public static function unexpectedContentTypes(): iterable
     {
-        $response = new ChunkResponse(['<html></html>'], headers: ['content-type' => 'text/html']);
+        yield 'HTML' => ['text/html'];
+        yield 'JSON lines' => ['application/jsonl'];
+        yield 'JSON text sequence' => ['application/json-seq; charset=utf-8'];
+        yield 'another event type' => ['text/event-stream-like'];
+        yield 'none' => [''];
+    }
+
+    #[DataProvider('unexpectedContentTypes')]
+    public function testSuccessfulResponseThatIsNeitherAnEventStreamNorJsonFails(string $contentType): void
+    {
+        $response = new ChunkResponse(['{"choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}]}'], headers: ['content-type' => $contentType]);
         $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
 
         try {
@@ -235,13 +250,144 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
         }
     }
 
+    /** @return iterable<string, array{string, FailureKind, string|null, string|null, FinishReason|null}> */
+    public static function errorEvents(): iterable
+    {
+        yield 'rate-limit code' => ['{"message":"private text","type":"server_error","code":"rate_limit_exceeded"}', FailureKind::RATE_LIMIT, 'rate_limit_exceeded', null, null];
+        yield 'rate-limit status' => ['{"code":429,"message":"private text","status":"RESOURCE_EXHAUSTED"}', FailureKind::RATE_LIMIT, 'RESOURCE_EXHAUSTED', null, null];
+        yield 'overload type' => ['{"type":"overloaded_error","message":"private text"}', FailureKind::UNAVAILABLE, 'overloaded_error', null, null];
+        yield 'server error type' => ['{"message":"private text","type":"server_error","param":null,"code":null}', FailureKind::UNAVAILABLE, 'server_error', null, null];
+        yield 'gateway status' => ['{"code":502,"message":"private text"}', FailureKind::UNAVAILABLE, null, null, null];
+        yield 'moderation code' => ['{"message":"private text","type":"invalid_request_error","code":"content_policy_violation"}', FailureKind::CONTENT_REFUSED, 'content_policy_violation', null, FinishReason::CONTENT_FILTER];
+        yield 'moderation code alone' => ['{"code":"content_filter"}', FailureKind::CONTENT_REFUSED, 'content_filter', null, FinishReason::CONTENT_FILTER];
+        yield 'rejected field' => ['{"message":"private text","type":"invalid_request_error","param":"temperature","code":"invalid_type"}', FailureKind::INVALID_REQUEST, 'invalid_type', 'temperature', null];
+        yield 'unclassified code' => ['{"message":"private text","code":"something_else"}', FailureKind::UNKNOWN, 'something_else', null, null];
+        yield 'no code' => ['{"message":"private text"}', FailureKind::UNKNOWN, null, null, null];
+        yield 'not an object' => ['"private text"', FailureKind::UNKNOWN, null, null, null];
+    }
+
+    #[DataProvider('errorEvents')]
+    public function testErrorEventBecomesTheFailureOfItsCode(string $error, FailureKind $kind, ?string $reason, ?string $parameter, ?FinishReason $finishReason): void
+    {
+        $response = new ChunkResponse(
+            ['data: {"error":' . $error . ',"usage":{"prompt_tokens":10,"completion_tokens":0,"total_tokens":10}}' . "\n\n"],
+            headers: ['content-type' => 'text/event-stream', 'x-request-id' => 'req-6'],
+        );
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+
+        try {
+            $this->events($provider);
+            $this->fail('An error event must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame($kind, $failure->getKind());
+            $this->assertSame(in_array($kind, [FailureKind::RATE_LIMIT, FailureKind::UNAVAILABLE], true), $failure->isTransient());
+            $this->assertSame($reason, $failure->getProviderReason());
+            $this->assertSame($parameter, $failure->getProviderParameter());
+            $this->assertSame($finishReason, $failure->getFinishReason());
+            $this->assertSame(
+                sprintf('Provider "%s" reported an error%s.', $this->getExpectedId(), $reason === null ? '' : ' (' . $reason . ')'),
+                $failure->getMessage(),
+            );
+            // The HTTP status was a success, and the error text may repeat the submitted content.
+            $this->assertSame(0, $failure->getCode());
+            $this->assertNull($failure->getPrevious());
+            $this->assertSame(10, $failure->getReportedUsage()?->getTotalTokens());
+            $this->assertSame('req-6', $failure->getRequestId());
+            $this->assertSame($this->getExpectedId(), $failure->getProviderId());
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    public function testToolCallTurnWithoutTextIsTheSameStreamedAndSynchronous(): void
+    {
+        $call = ['id' => 'call12345', 'type' => 'function', 'function' => ['name' => 'add', 'arguments' => '{"a":1}']];
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response(json_encode(['choices' => [[
+            'message' => ['role' => 'assistant', 'content' => null, 'tool_calls' => [$call]],
+            'finish_reason' => 'tool_calls',
+        ]]], JSON_THROW_ON_ERROR)));
+        $response = new ChunkResponse([
+            $this->delta(['role' => 'assistant', 'content' => null, 'tool_calls' => [['index' => 0, ...$call, 'function' => ['name' => 'add', 'arguments' => '']]]]),
+            $this->delta(['tool_calls' => [['index' => 0, 'function' => ['arguments' => '{"a":1}']]]]),
+            $this->delta([], 'tool_calls'),
+            "data: [DONE]\n\n",
+        ]);
+        $provider = $this->createProvider($client, new ChunkTransport([$response]));
+
+        $events = $this->events($provider);
+        $streamed = end($events)->result->getMessage();
+        $synchronous = $provider->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Hi']))))->getMessage();
+
+        $this->assertInstanceOf(NullContent::class, $streamed->getContent());
+        $this->assertEquals($synchronous, $streamed);
+        // The next request then carries the same assistant message, without an empty content.
+        $this->assertSame(json_encode($synchronous, JSON_THROW_ON_ERROR), json_encode($streamed, JSON_THROW_ON_ERROR));
+        $this->assertArrayNotHasKey('content', $streamed->jsonSerialize());
+    }
+
+    public function testEmptyTextDeltaIsKeptLikeAnEmptySynchronousContent(): void
+    {
+        $response = new ChunkResponse([$this->delta(['role' => 'assistant', 'content' => '']), $this->delta([], 'stop'), "data: [DONE]\n\n"]);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+
+        $events = $this->events($provider);
+
+        $this->assertSame([ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertInstanceOf(TextContent::class, $events[0]->result->getMessage()->getContent());
+        $this->assertSame('', (string) $events[0]->result->getMessage()->getContent());
+    }
+
+    public function testAnswerWithNeitherTextNorToolCallsFailsStreamedAndSynchronous(): void
+    {
+        $client = $this->createStub(ClientInterface::class);
+        $client->method('sendRequest')->willReturn(new Response('{"choices":[{"message":{"role":"assistant","content":null},"finish_reason":"stop"}]}'));
+        $response = new ChunkResponse(
+            [$this->delta(['role' => 'assistant', 'content' => null]), $this->delta([], 'stop'), "data: [DONE]\n\n"],
+            headers: ['content-type' => 'text/event-stream', 'x-request-id' => 'req-7'],
+        );
+        $provider = $this->createProvider($client, new ChunkTransport([$response]));
+        $failures = [];
+
+        foreach ([fn () => $this->events($provider), fn () => $provider->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Hi']))))] as $call) {
+            try {
+                $call();
+                $this->fail('An answer without text or tool calls must fail.');
+            } catch (ProviderException $failure) {
+                $failures[] = $failure;
+            }
+        }
+
+        foreach ($failures as $failure) {
+            $this->assertSame('The provider returned neither text nor tool calls.', $failure->getMessage());
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertSame($this->getExpectedId(), $failure->getProviderId());
+        }
+        $this->assertSame('req-7', $failures[0]->getRequestId());
+        $this->assertTrue($response->closed);
+    }
+
+    public function testInvalidCompletedTurnKeepsTheMessageOfTheSynchronousParser(): void
+    {
+        $response = new ChunkResponse([$this->delta([], 'tool_calls'), "data: [DONE]\n\n"]);
+        $provider = $this->createProvider($this->createStub(ClientInterface::class), new ChunkTransport([$response]));
+
+        try {
+            $this->events($provider);
+            $this->fail('A tool-call finish without tool calls must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame('Tool-call finish reason requires tool invocations.', $failure->getMessage());
+            $this->assertSame(FailureKind::INVALID_RESPONSE, $failure->getKind());
+            $this->assertTrue($response->closed);
+        }
+    }
+
     /** @return iterable<string, array{string, array<string, string>, FailureKind}> */
     public static function failedStreams(): iterable
     {
         yield 'neither an event stream nor JSON' => ['<html></html>', ['content-type' => 'text/html'], FailureKind::INVALID_RESPONSE];
         yield 'malformed JSON answer' => ['{"choices":', ['content-type' => 'application/json'], FailureKind::INVALID_RESPONSE];
         yield 'JSON answer without a choice' => ['{}', ['content-type' => 'application/json'], FailureKind::INVALID_RESPONSE];
-        yield 'error event' => ["data: {\"error\":{\"message\":\"x\"}}\n\n", ['content-type' => 'text/event-stream'], FailureKind::INVALID_RESPONSE];
+        yield 'event that is not an object' => ["data: \"x\"\n\n", ['content-type' => 'text/event-stream'], FailureKind::INVALID_RESPONSE];
         yield 'malformed event' => ["data: {\n\n", ['content-type' => 'text/event-stream'], FailureKind::INVALID_RESPONSE];
         yield 'invalid completed turn' => [
             "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n",

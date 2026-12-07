@@ -6,6 +6,7 @@ namespace ByCerfrance\LlmApiLib\Payload;
 
 use BackedEnum;
 use ByCerfrance\LlmApiLib\Model\Capability;
+use ByCerfrance\LlmApiLib\Model\Model;
 use ByCerfrance\LlmApiLib\Model\ModelInterface;
 use ByCerfrance\LlmApiLib\Model\ParameterPolicy;
 use InvalidArgumentException;
@@ -42,7 +43,12 @@ readonly class ModelChatBuilder implements BuilderInterface
         $model = $context->model;
         $payload = (new PayloadBuilder())->build($value->jsonSerialize());
 
-        foreach ($model->getUnsupportedParameters() as $path) {
+        // Any model that is not tunable rejects sampling, whether or not it lists the parameters itself as Model does.
+        $unsupported = $model->isTunable() === false
+            ? array_unique([...Model::TUNING_PARAMETERS, ...$model->getUnsupportedParameters()])
+            : $model->getUnsupportedParameters();
+
+        foreach ($unsupported as $path) {
             $this->validatePath($payload, $path, $model->getName());
         }
 

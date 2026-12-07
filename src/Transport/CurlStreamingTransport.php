@@ -5,9 +5,10 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Transport;
 
 use InvalidArgumentException;
+use LogicException;
 use Override;
 use Psr\Http\Message\RequestInterface;
-use RuntimeException;
+use SensitiveParameter;
 
 readonly class CurlStreamingTransport implements StreamingTransportInterface
 {
@@ -27,12 +28,19 @@ readonly class CurlStreamingTransport implements StreamingTransportInterface
     }
 
     #[Override]
-    public function open(RequestInterface $request): StreamingResponseInterface
+    public function open(#[SensitiveParameter] RequestInterface $request): StreamingResponseInterface
     {
-        if (!extension_loaded('curl')) {
-            throw new RuntimeException('The cURL extension is required for progressive HTTP streaming.');
+        if (!$this->isAvailable()) {
+            // A configuration error, not a transport failure: retrying or failing over would not help.
+            throw new LogicException('The cURL extension is required for progressive HTTP streaming.');
         }
 
         return new CurlStreamingResponse($request, $this->idleTimeoutMs, $this->connectTimeoutMs, $this->totalTimeoutMs);
+    }
+
+    /** @internal Test seam, not an extension point. */
+    protected function isAvailable(): bool
+    {
+        return extension_loaded('curl');
     }
 }

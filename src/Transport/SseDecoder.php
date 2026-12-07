@@ -6,7 +6,7 @@ namespace ByCerfrance\LlmApiLib\Transport;
 
 use RuntimeException;
 
-/** Incremental SSE framing, independent of network chunk and UTF-8 boundaries. */
+/** @internal Incremental SSE framing, independent of network chunk and UTF-8 boundaries. */
 class SseDecoder
 {
     private string $buffer = '';

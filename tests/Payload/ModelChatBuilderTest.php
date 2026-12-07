@@ -7,6 +7,7 @@ namespace ByCerfrance\LlmApiLib\Tests\Payload;
 use ByCerfrance\LlmApiLib\Chat\ReasoningEffort;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use ByCerfrance\LlmApiLib\Model\Model;
+use ByCerfrance\LlmApiLib\Model\ModelInterface;
 use ByCerfrance\LlmApiLib\Model\ParameterPolicy;
 use ByCerfrance\LlmApiLib\Payload\BuildContext;
 use ByCerfrance\LlmApiLib\Payload\ChatPayload;
@@ -15,6 +16,7 @@ use ByCerfrance\LlmApiLib\Payload\PayloadBuilder;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -78,9 +80,62 @@ class ModelChatBuilderTest extends TestCase
         $this->assertSame($schema, $result['response_format']['json_schema']['schema']);
     }
 
+    public function testStrictPolicyRejectsSamplingForAnyModelThatIsNotTunable(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Parameter "temperature" is incompatible with model "third-party".');
+        (new ModelChatBuilder())->build(new ChatPayload(['temperature' => 0]), new BuildContext(model: $this->thirdPartyModel(false)));
+    }
+
+    public function testPermissivePolicyOmitsSamplingForAnyModelThatIsNotTunable(): void
+    {
+        $omitted = [];
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->exactly(3))->method('warning')->willReturnCallback(
+            function (string $message, array $context) use (&$omitted): void {
+                $this->assertSame('Unsupported generation parameter omitted.', $message);
+                $this->assertSame('third-party', $context['model']);
+                $omitted[] = $context['parameter'];
+            },
+        );
+
+        $result = (new ModelChatBuilder(ParameterPolicy::OMIT_UNSUPPORTED, $logger))->build(
+            new ChatPayload(['temperature' => 0, 'seed' => 7, 'max_completion_tokens' => 10, 'logprobs' => true]),
+            new BuildContext(model: $this->thirdPartyModel(false, ['logprobs'])),
+        )->jsonSerialize();
+
+        $this->assertSame(['max_completion_tokens' => 10], $result);
+        $this->assertSame(['temperature', 'seed', 'logprobs'], $omitted);
+    }
+
+    #[TestWith([true])]
+    #[TestWith([null])]
+    public function testSamplingIsKeptForAModelThatIsTunableOrUnknown(?bool $tunable): void
+    {
+        $payload = ['temperature' => 0, 'top_p' => 1];
+        $result = (new ModelChatBuilder())->build(new ChatPayload($payload), new BuildContext(model: $this->thirdPartyModel($tunable)));
+        $this->assertSame($payload, $result->jsonSerialize());
+    }
+
     public function testPermissivePolicyRequiresALogger(): void
     {
         $this->expectException(InvalidArgumentException::class);
         new ModelChatBuilder(ParameterPolicy::OMIT_UNSUPPORTED);
+    }
+
+    /**
+     * A model of an application: it declares that it is not tunable without listing the sampling parameters.
+     *
+     * @param list<string> $unsupportedParameters
+     */
+    private function thirdPartyModel(?bool $tunable, array $unsupportedParameters = []): ModelInterface
+    {
+        $model = $this->createStub(ModelInterface::class);
+        $model->method('getName')->willReturn('third-party');
+        $model->method('isTunable')->willReturn($tunable);
+        $model->method('getUnsupportedParameters')->willReturn($unsupportedParameters);
+        $model->method('getParameterValues')->willReturn([]);
+
+        return $model;
     }
 }
