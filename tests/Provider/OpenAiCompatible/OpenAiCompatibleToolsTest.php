@@ -165,8 +165,8 @@ class OpenAiCompatibleToolsTest extends TestCase
             ->complete(new ProviderChatRequest(new Model('tools'), new ChatRequest(new Conversation(['Calculate']))))
             ->getToolCalls();
 
-        $this->assertNull($calls[0]->additionalFields);
-        $this->assertSame(['extra_content' => $signature], $calls[1]->additionalFields);
+        $this->assertNull($calls[0]->getAdditionalFields());
+        $this->assertSame(['extra_content' => $signature], $calls[1]->getAdditionalFields());
     }
 
     public function testIndexedToolCallsContinueThroughFailover(): void

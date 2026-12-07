@@ -56,8 +56,8 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
         $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
         $result = end($events)->result;
         $this->assertSame('Hello', (string) $result->getMessage()->getContent());
-        $this->assertSame('add', $result->getToolCalls()[0]->name);
-        $this->assertSame(['a' => 1], $result->getToolCalls()[0]->arguments);
+        $this->assertSame('add', $result->getToolCalls()[0]->getName());
+        $this->assertSame(['a' => 1], $result->getToolCalls()[0]->getArguments());
         $this->assertSame(15, $result->getUsage()->getTotalTokens());
         $this->assertSame('actual', $result->getModelName());
         $this->assertSame('req-1', $result->getRequestId());
@@ -200,7 +200,7 @@ abstract class StreamingOpenAiCompatibleTestCase extends TestCase
         $events = $this->events($provider);
 
         $this->assertSame([ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
-        $this->assertSame(['a' => 1], $events[0]->result->getToolCalls()[0]->arguments);
+        $this->assertSame(['a' => 1], $events[0]->result->getToolCalls()[0]->getArguments());
         $this->assertTrue($response->closed);
     }
 

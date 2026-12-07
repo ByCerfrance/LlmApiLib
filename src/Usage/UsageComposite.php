@@ -30,10 +30,10 @@ readonly class UsageComposite
 
         foreach ($this->entries as $entry) {
             foreach ($entry instanceof UsageRecord ? [$entry] : $entry->getRecords() as $record) {
-                if (isset($records[$record->id]) && !$records[$record->id]->equals($record)) {
+                if (isset($records[$record->getId()]) && !$records[$record->getId()]->equals($record)) {
                     throw new InvalidArgumentException('A usage identity cannot describe different consumption.');
                 }
-                $records[$record->id] = $record;
+                $records[$record->getId()] = $record;
             }
         }
 

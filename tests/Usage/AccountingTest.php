@@ -133,7 +133,7 @@ class AccountingTest extends TestCase
         $collector = new UsageCollector();
         $collector->add($record);
         $collector->add($copy);
-        $this->assertSame(1, $collector->snapshot()->recordCount);
+        $this->assertSame(1, $collector->snapshot()->getRecordCount());
         $this->assertCount(1, (new UsageComposite($record, $copy))->getRecords());
         $this->assertSame(3, $collector->getDetails()?->snapshot()->get('input', 'token')->getValue());
     }
@@ -146,8 +146,8 @@ class AccountingTest extends TestCase
         );
         $total = $usage->snapshot()->get('output', 'token');
         $this->assertNull($total->getValue());
-        $this->assertSame(12, $total->knownValue);
-        $this->assertSame(1, $total->unknownCount);
+        $this->assertSame(12, $total->getKnownValue());
+        $this->assertSame(1, $total->getUnknownCount());
         $this->assertSame(2, $usage->snapshot()->get('output', 'image')->getValue());
         $this->assertNull($usage->snapshot()->get('input', 'token'));
     }
@@ -161,9 +161,9 @@ class AccountingTest extends TestCase
             $collector->add(UsageRecord::fromTokens((string) $i, new TokenUsage(1, 2, 3, 0)));
         }
         $this->assertNull($collector->getDetails());
-        $this->assertSame(1, $snapshot->recordCount);
+        $this->assertSame(1, $snapshot->getRecordCount());
         $this->assertSame(3, $snapshot->get('total', 'token')->getValue());
-        $this->assertSame(101, $collector->snapshot()->recordCount);
+        $this->assertSame(101, $collector->snapshot()->getRecordCount());
         $this->assertCount(4, $collector->snapshot()->getTotals());
     }
 
@@ -200,10 +200,10 @@ class AccountingTest extends TestCase
         $collector->add(new UsageRecord('known', [$pricing->estimate($known)->toMeasurement()], 'first-provider', 'first-model'));
         $collector->add(new UsageRecord('unknown', [$pricing->estimate($unknown)->toMeasurement()], 'second-provider', 'second-model'));
         $cost = $collector->snapshot()->get('cost', 'USD');
-        $this->assertSame(2, $collector->snapshot()->recordCount);
+        $this->assertSame(2, $collector->snapshot()->getRecordCount());
         $this->assertNull($cost->getValue());
-        $this->assertSame(1, $cost->unknownCount);
-        $this->assertEqualsWithDelta(0.002606, $cost->knownValue, 1e-12);
+        $this->assertSame(1, $cost->getUnknownCount());
+        $this->assertEqualsWithDelta(0.002606, $cost->getKnownValue(), 1e-12);
         $this->assertNull($pricing->estimate(TokenUsage::sum($known, $unknown))->amount);
         $this->assertNull($known->getCachedTokens());
     }
@@ -224,7 +224,7 @@ class AccountingTest extends TestCase
         $collector = new UsageCollector();
         $retry = new RetryProvider(new ObservedProvider($provider, new UsageObserver($collector)), new RetryPolicy(initialDelayMs: 0));
         $retry->complete(new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation())));
-        $this->assertSame(2, $collector->snapshot()->recordCount);
+        $this->assertSame(2, $collector->snapshot()->getRecordCount());
         $this->assertSame(20, $collector->snapshot()->get('total', 'token')->getValue());
         $this->assertNull($collector->snapshot()->get('cached_input', 'token')->getValue());
     }
@@ -259,7 +259,7 @@ class AccountingTest extends TestCase
         $chat->expects($this->once())->method('chat')->willReturn($response);
         $collector = new UsageCollector();
         (new ChatUsage(new ChatUsage($chat, $collector), $collector))->chat('Hi');
-        $this->assertSame(1, $collector->snapshot()->recordCount);
+        $this->assertSame(1, $collector->snapshot()->getRecordCount());
         $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
     }
 
@@ -289,7 +289,7 @@ class AccountingTest extends TestCase
             (new ChatUsage($chat, $collector))->chat('Hi');
             $this->fail('Expected the interruption to propagate.');
         } catch (InterruptedChatException) {
-            $this->assertSame(2, $collector->snapshot()->recordCount);
+            $this->assertSame(2, $collector->snapshot()->getRecordCount());
             $this->assertSame(30, $collector->snapshot()->get('total', 'token')->getValue());
         }
     }
@@ -323,7 +323,7 @@ class AccountingTest extends TestCase
         }
 
         $snapshot = $collector->snapshot();
-        $this->assertSame(3, $snapshot->recordCount);
+        $this->assertSame(3, $snapshot->getRecordCount());
         $this->assertSame(25, $snapshot->get('total', 'token')->getValue());
         $this->assertSame(2, $snapshot->get('output', 'image')->getValue());
     }

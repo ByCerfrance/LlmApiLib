@@ -134,12 +134,12 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
         foreach ($input->getConversation() as $message) {
             if ($message instanceof AssistantMessage) {
                 foreach ($message->getToolCalls() as $call) {
-                    $calls[$call->id] = $call;
+                    $calls[$call->getId()] = $call;
                 }
             }
 
             if ($message instanceof ProviderAssistantMessage) {
-                if ($message->protocol !== self::PROTOCOL || $message->providerId !== $this->id || $message->modelName !== $request->getModel()->getName()) {
+                if ($message->getProtocol() !== self::PROTOCOL || $message->getProviderId() !== $this->id || $message->getModelName() !== $request->getModel()->getName()) {
                     throw new InvalidArgumentException('Native continuation belongs to a different protocol, provider or model.');
                 }
                 $contents[] = $message->getNativeContent();
@@ -148,10 +148,10 @@ readonly class GoogleNative implements ChatProviderInterface, ImageProviderInter
 
             if ($message instanceof ToolResult) {
                 $call = $calls[$message->getToolCallId()] ?? throw new InvalidArgumentException('Tool response has no native invocation.');
-                $functionResponse = ['name' => $call->name, 'response' => ['result' => $message->getContentText()]];
+                $functionResponse = ['name' => $call->getName(), 'response' => ['result' => $message->getContentText()]];
 
-                if (isset($call->additionalFields['google_native_id'])) {
-                    $functionResponse['id'] = $call->additionalFields['google_native_id'];
+                if (isset($call->getAdditionalFields()['google_native_id'])) {
+                    $functionResponse['id'] = $call->getAdditionalFields()['google_native_id'];
                 }
                 $lastIndex = array_key_last($contents);
 

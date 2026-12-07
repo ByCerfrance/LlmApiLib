@@ -100,8 +100,8 @@ class ImageGeneratorTest extends TestCase
         $this->assertSame([$image], $response->getImages());
         $this->assertSame(3, $response->getUsage()->getTotalTokens());
         $record = $collector->getDetails()?->getRecords()[0];
-        $this->assertSame('third-party', $record?->providerId);
-        $this->assertSame('third-party-model', $record?->modelName);
+        $this->assertSame('third-party', $record?->getProviderId());
+        $this->assertSame('third-party-model', $record?->getModelName());
     }
 
     /** @return iterable<string, array{array<mixed>}> */
@@ -138,8 +138,8 @@ class ImageGeneratorTest extends TestCase
             $this->assertSame(3, $failure->getReportedUsage()?->getTotalTokens());
         }
         // The billed tokens are recorded, but no image is counted.
-        $this->assertSame(1, $collector->snapshot()->recordCount);
-        $this->assertSame(3, $collector->snapshot()->get('total', 'token')->knownValue);
+        $this->assertSame(1, $collector->snapshot()->getRecordCount());
+        $this->assertSame(3, $collector->snapshot()->get('total', 'token')->getKnownValue());
         $this->assertNull($collector->snapshot()->get('output', 'image')->getValue());
     }
 

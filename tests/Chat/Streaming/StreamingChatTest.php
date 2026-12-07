@@ -178,7 +178,7 @@ class StreamingChatTest extends TestCase
             $this->assertSame('Tool "work" failed (execution_failed).', $exception->getMessage());
             $this->assertSame([$turn], $exception->getTurns());
             $this->assertCount(2, $exception->getConversation());
-            $this->assertSame(1, $collector->snapshot()->recordCount);
+            $this->assertSame(1, $collector->snapshot()->getRecordCount());
         }
     }
 
@@ -351,7 +351,7 @@ class StreamingChatTest extends TestCase
             iterator_to_array($chat->stream('Hi'));
             $this->fail('Guard must reject.');
         } catch (GuardException) {
-            $this->assertSame(1, $collector->snapshot()->recordCount);
+            $this->assertSame(1, $collector->snapshot()->getRecordCount());
             $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getValue());
         }
     }

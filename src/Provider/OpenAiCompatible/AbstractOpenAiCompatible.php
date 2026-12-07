@@ -250,10 +250,10 @@ abstract readonly class AbstractOpenAiCompatible implements StreamingChatProvide
             unset($call['index']);
             $parsed = ToolCall::fromArray($call);
 
-            if (isset($parsedCalls[$parsed->id])) {
+            if (isset($parsedCalls[$parsed->getId()])) {
                 throw new RuntimeException('Duplicate tool invocation ID in a provider turn.');
             }
-            $parsedCalls[$parsed->id] = $parsed;
+            $parsedCalls[$parsed->getId()] = $parsed;
         }
         $finishReason = $choice['finish_reason'] ?? null;
 

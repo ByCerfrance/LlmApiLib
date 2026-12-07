@@ -54,14 +54,14 @@ $chat->chat('Define compost.');
 $currentSnapshot = $collector->snapshot();
 
 $total = $currentSnapshot->get('total', 'token');
-echo 'Attempts recorded: ' . $currentSnapshot->recordCount . PHP_EOL;
+echo 'Attempts recorded: ' . $currentSnapshot->getRecordCount() . PHP_EOL;
 echo 'Total tokens: ' . ($total?->getValue() ?? 'unknown') . PHP_EOL;
-echo 'Known subtotal: ' . ($total?->knownValue ?? 0) . PHP_EOL;
+echo 'Known subtotal: ' . ($total?->getKnownValue() ?? 0) . PHP_EOL;
 ```
 
 With no retries, two provider attempts are recorded. Actual token counts depend on the responses. `$firstSnapshot` never changes after the second call.
 
-The observer is **inside** RetryProvider so every attempt is visible. A failed attempt with unreported usage contributes unknown measurements. If any included total is unknown, `getValue()` returns null while `knownValue` exposes the known subtotal.
+The observer is **inside** RetryProvider so every attempt is visible. A failed attempt with unreported usage contributes unknown measurements. If any included total is unknown, `getValue()` returns null while `getKnownValue()` exposes the known subtotal.
 
 ## Response totals versus cumulative totals
 

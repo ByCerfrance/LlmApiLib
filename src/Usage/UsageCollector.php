@@ -42,12 +42,12 @@ class UsageCollector
         }
 
         if ($this->retainDetails) {
-            $known = $this->records[$record->id] ?? null;
+            $known = $this->records[$record->getId()] ?? null;
 
             if ($known !== null && !$known->equals($record)) {
                 throw new InvalidArgumentException('A usage identity cannot describe different consumption.');
             }
-            $this->records[$record->id] = $record;
+            $this->records[$record->getId()] = $record;
             $this->entries[] = $record;
         } else {
             $this->compact->add($record);

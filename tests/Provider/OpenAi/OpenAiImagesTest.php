@@ -207,10 +207,10 @@ class OpenAiImagesTest extends TestCase
         $second = new ImageGenerator(new OpenAiImages('key', $this->client([$this->images()], $b)), new Model('gpt-image-1.5'));
         $generator = new FailoverImageGenerator(new RetryImageGenerator(new ImageUsage($first, $collector), new RetryPolicy(2, 0)), new ImageUsage($second, $collector));
         $generator->generate('Draw');
-        $this->assertSame(3, $collector->snapshot()->recordCount);
+        $this->assertSame(3, $collector->snapshot()->getRecordCount());
         $this->assertNull($collector->snapshot()->get('total', 'token')->getValue());
-        $this->assertSame(15, $collector->snapshot()->get('total', 'token')->knownValue);
-        $this->assertSame(2, $collector->snapshot()->get('output', 'image')->knownValue);
+        $this->assertSame(15, $collector->snapshot()->get('total', 'token')->getKnownValue());
+        $this->assertSame(2, $collector->snapshot()->get('output', 'image')->getKnownValue());
     }
 
     public function testAspectRatioIsTranslatedToASupportedSize(): void
@@ -299,7 +299,7 @@ class OpenAiImagesTest extends TestCase
             $this->assertSame(4010, $failure->getReportedUsage()?->getTotalTokens());
         }
         // The billed generation is recorded although no image could be returned.
-        $this->assertSame(1, $collector->snapshot()->recordCount);
+        $this->assertSame(1, $collector->snapshot()->getRecordCount());
         $this->assertSame(4010, $collector->snapshot()->get('total', 'token')->getValue());
     }
 

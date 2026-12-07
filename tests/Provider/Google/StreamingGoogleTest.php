@@ -106,9 +106,9 @@ class StreamingGoogleTest extends StreamingOpenAiCompatibleTestCase
         $this->assertSame([ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TOOL_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
         $this->assertSame([0, 1, 2], [$events[0]->toolIndex, $events[1]->toolIndex, $events[2]->toolIndex]);
         $calls = end($events)->result->getToolCalls();
-        $this->assertSame(['call_1', 'call_2', 'call_3'], array_column($calls, 'id'));
-        $this->assertSame(['a' => 10, 'b' => 20], $calls[1]->arguments);
-        $this->assertSame(['extra_content' => $signature], $calls[0]->additionalFields);
+        $this->assertSame(['call_1', 'call_2', 'call_3'], array_map(static fn (ToolCall $call): string => $call->getId(), $calls));
+        $this->assertSame(['a' => 10, 'b' => 20], $calls[1]->getArguments());
+        $this->assertSame(['extra_content' => $signature], $calls[0]->getAdditionalFields());
     }
 
     public function testThinkingTokensAreCountedAsOutput(): void

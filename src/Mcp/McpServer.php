@@ -99,7 +99,7 @@ class McpServer extends AbstractLazyToolCollection
     #[Override]
     public function execute(ToolCall $call): ToolResult
     {
-        $tool = $this->get($call->name);
+        $tool = $this->get($call->getName());
 
         try {
             // Decoded as objects, the original JSON keeps nested empty objects from becoming arrays.
@@ -109,10 +109,10 @@ class McpServer extends AbstractLazyToolCollection
         }
 
         return new ToolResult(
-            toolCallId: $call->id,
+            toolCallId: $call->getId(),
             content: $this->requestToolCall(
                 $tool instanceof McpTool ? $tool->getOriginalName() : $tool->getName(),
-                $arguments instanceof stdClass ? $arguments : (object)$call->arguments,
+                $arguments instanceof stdClass ? $arguments : (object)$call->getArguments(),
             ),
         );
     }

@@ -97,12 +97,12 @@ class OpenApi extends AbstractLazyToolCollection
             // Decoded as objects, so that nested empty objects are not sent as empty lists.
             $bodyArguments = (array)json_decode($call->getArgumentsJson(), flags: JSON_THROW_ON_ERROR);
         } catch (JsonException $exception) {
-            throw self::unencodableArguments($call->name, $exception);
+            throw self::unencodableArguments($call->getName(), $exception);
         }
-        $result = $this->sendOperation($call->name, $call->arguments, $bodyArguments);
+        $result = $this->sendOperation($call->getName(), $call->getArguments(), $bodyArguments);
 
         return new ToolResult(
-            toolCallId: $call->id,
+            toolCallId: $call->getId(),
             content: $result,
         );
     }

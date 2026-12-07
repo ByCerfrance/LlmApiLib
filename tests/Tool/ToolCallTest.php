@@ -19,10 +19,10 @@ class ToolCallTest extends TestCase
             arguments: ['location' => 'Paris'],
         );
 
-        $this->assertSame('call_123', $toolCall->id);
-        $this->assertSame('get_weather', $toolCall->name);
-        $this->assertSame(['location' => 'Paris'], $toolCall->arguments);
-        $this->assertNull($toolCall->additionalFields);
+        $this->assertSame('call_123', $toolCall->getId());
+        $this->assertSame('get_weather', $toolCall->getName());
+        $this->assertSame(['location' => 'Paris'], $toolCall->getArguments());
+        $this->assertNull($toolCall->getAdditionalFields());
     }
 
     public function testFromArray(): void
@@ -38,10 +38,10 @@ class ToolCallTest extends TestCase
 
         $toolCall = ToolCall::fromArray($data);
 
-        $this->assertSame('call_456', $toolCall->id);
-        $this->assertSame('search', $toolCall->name);
-        $this->assertSame(['query' => 'PHP tools'], $toolCall->arguments);
-        $this->assertNull($toolCall->additionalFields);
+        $this->assertSame('call_456', $toolCall->getId());
+        $this->assertSame('search', $toolCall->getName());
+        $this->assertSame(['query' => 'PHP tools'], $toolCall->getArguments());
+        $this->assertNull($toolCall->getAdditionalFields());
     }
 
     public function testFromArrayWithEmptyArguments(): void
@@ -57,7 +57,7 @@ class ToolCallTest extends TestCase
 
         $toolCall = ToolCall::fromArray($data);
 
-        $this->assertSame([], $toolCall->arguments);
+        $this->assertSame([], $toolCall->getArguments());
     }
 
     public function testJsonSerialize(): void
@@ -95,12 +95,12 @@ class ToolCallTest extends TestCase
 
         $toolCall = ToolCall::fromArray($data);
 
-        $this->assertSame('call_google', $toolCall->id);
-        $this->assertSame('check_flight', $toolCall->name);
-        $this->assertSame(['flight' => 'AA100'], $toolCall->arguments);
+        $this->assertSame('call_google', $toolCall->getId());
+        $this->assertSame('check_flight', $toolCall->getName());
+        $this->assertSame(['flight' => 'AA100'], $toolCall->getArguments());
         $this->assertSame(
             ['extra_content' => ['google' => ['thought_signature' => 'sig-abc']]],
-            $toolCall->additionalFields,
+            $toolCall->getAdditionalFields(),
         );
     }
 
@@ -172,7 +172,7 @@ class ToolCallTest extends TestCase
                 'extra_content' => ['google' => ['thought_signature' => 'sig']],
                 'metadata' => ['trace_id' => 'trace-123'],
             ],
-            $toolCall->additionalFields,
+            $toolCall->getAdditionalFields(),
         );
 
         $json = $toolCall->jsonSerialize();

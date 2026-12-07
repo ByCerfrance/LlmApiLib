@@ -125,6 +125,9 @@ continuous block with no blank lines between groups. This is enforced by EditorC
   $request->withMaxTokens(2000)->withTemperature(0.7);
   ```
 - Only classes that manage internal state (e.g., `UsageCollector`, `McpServer`) are non-readonly.
+- Classes expose their state through getters. The only classes with public readonly properties are the event
+  objects `ChatEvent`, `ProviderStreamEvent`, `ExecutionEvent` and `SseEvent`, and the pure records `Measurement`,
+  `Pricing`, `UnitPricing`, `Cost` and `BuildContext`.
 
 ### Error Handling
 

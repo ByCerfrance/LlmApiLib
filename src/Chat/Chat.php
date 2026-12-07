@@ -145,10 +145,10 @@ readonly class Chat implements ChatInterface
         foreach ($conversation as $message) {
             if ($message instanceof AssistantMessage) {
                 foreach ($message->getToolCalls() as $call) {
-                    if (isset($pending[$call->id])) {
+                    if (isset($pending[$call->getId()])) {
                         throw new RuntimeException('Conversation contains duplicate unresolved tool invocation IDs.');
                     }
-                    $pending[$call->id] = $call;
+                    $pending[$call->getId()] = $call;
                 }
             }
 

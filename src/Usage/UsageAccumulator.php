@@ -19,8 +19,8 @@ class UsageAccumulator
             $this->totals[$key] = new UsageTotal(
                 $measurement->name,
                 $measurement->unit,
-                $previous->knownValue + ($measurement->value ?? 0),
-                $previous->unknownCount + ($measurement->value === null ? 1 : 0)
+                $previous->getKnownValue() + ($measurement->value ?? 0),
+                $previous->getUnknownCount() + ($measurement->value === null ? 1 : 0)
             );
         }
         $this->recordCount++;

@@ -110,7 +110,7 @@ class StreamingMistralTest extends StreamingOpenAiCompatibleTestCase
         $this->assertSame('Adding.', (string) $result->getMessage()->getContent());
         $this->assertSame(
             [['type' => 'thinking', 'thinking' => [['type' => 'text', 'text' => 'I should add.']]]],
-            $result->getToolCalls()[0]->additionalFields[MistralChatBuilder::REASONING_FIELD],
+            $result->getToolCalls()[0]->getAdditionalFields()[MistralChatBuilder::REASONING_FIELD],
         );
         $body = json_decode((string) $transport->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame(200, $body['max_tokens']);
