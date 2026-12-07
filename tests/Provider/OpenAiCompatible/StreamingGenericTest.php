@@ -29,6 +29,7 @@ use ByCerfrance\LlmApiLib\Provider\ProviderException;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEvent;
 use ByCerfrance\LlmApiLib\Provider\ProviderStreamEventType;
 use ByCerfrance\LlmApiLib\Provider\StreamingChatProviderInterface;
+use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\FixtureServer;
 use ByCerfrance\LlmApiLib\Tool\ToolCall;
 use ByCerfrance\LlmApiLib\Transport\CurlStreamingResponse;
 use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
@@ -37,6 +38,7 @@ use ByCerfrance\LlmApiLib\Transport\SseEvent;
 use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use ByCerfrance\LlmApiLib\Usage\TokenUsage;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\RequiresFunction;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Http\Client\ClientInterface;
@@ -105,6 +107,30 @@ class StreamingGenericTest extends StreamingOpenAiCompatibleTestCase
             $this->assertSame('Streaming transport or response failed.', $failure->getMessage());
             $this->assertSame(FailureKind::TRANSPORT, $failure->getKind());
             $this->assertSame('Streaming transport failed before response headers.', $failure->getPrevious()?->getMessage());
+        }
+        // Destroy the response within this test so its destructor is not attributed to a later one.
+        unset($failure);
+        gc_collect_cycles();
+    }
+
+    #[RequiresPhpExtension('curl')]
+    #[RequiresFunction('proc_open')]
+    public function testTransportTimeoutIsATransientTransportFailure(): void
+    {
+        $server = FixtureServer::start();
+        $provider = new Generic($server->url(['mode' => 'silent']), 'key', $this->createStub(ClientInterface::class), streamingTransport: new CurlStreamingTransport(idleTimeoutMs: 150));
+
+        try {
+            $this->events($provider);
+            $this->fail('A server that never answers must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame('Streaming transport or response failed.', $failure->getMessage());
+            $this->assertSame(FailureKind::TRANSPORT, $failure->getKind());
+            $this->assertTrue($failure->isTransient());
+            $this->assertSame('Generic', $failure->getProviderId());
+            $this->assertSame('Streaming transport received no data within the idle timeout.', $failure->getPrevious()?->getMessage());
+        } finally {
+            $server->stop();
         }
         // Destroy the response within this test so its destructor is not attributed to a later one.
         unset($failure);

@@ -25,6 +25,17 @@ class ProviderException extends RuntimeException
     /** Response headers that carry the request identifier, depending on the provider. */
     private const REQUEST_ID_HEADERS = ['x-request-id', 'request-id', 'mistral-correlation-id', 'x-kong-request-id'];
 
+    /** HTTP status that usually comes with an error code or type, for errors sent with a successful status. */
+    private const STATUS_OF_CODE = [
+        'invalid_request_error' => 400, 'invalid_request' => 400, 'invalid_argument' => 400, 'bad_request' => 400,
+        'rate_limit_exceeded' => 429, 'rate_limit_error' => 429, 'rate_limited' => 429, 'too_many_requests' => 429,
+        'resource_exhausted' => 429,
+        'server_error' => 500, 'internal_server_error' => 500, 'internal_error' => 500, 'internal' => 500, 'api_error' => 500,
+        'overloaded' => 503, 'overloaded_error' => 503, 'server_overloaded' => 503, 'engine_overloaded' => 503,
+        'service_unavailable' => 503, 'service_unavailable_error' => 503, 'unavailable' => 503,
+        'timeout' => 504, 'deadline_exceeded' => 504,
+    ];
+
     private readonly ?string $providerReason;
     private readonly ?string $providerParameter;
 
@@ -161,6 +172,56 @@ class ProviderException extends RuntimeException
             finishReason: $refused ? FinishReason::CONTENT_FILTER : null,
             providerReason: $providerReason,
             providerParameter: $providerParameter,
+        );
+    }
+
+    /**
+     * Create a failure from an error object the provider sent with a successful status, e.g. as an event of a stream.
+     *
+     * The kind is the one of the HTTP status such an error usually comes with: a rate-limit code is a RATE_LIMIT,
+     * an overload or server-error code is UNAVAILABLE, a moderation code is a CONTENT_REFUSED. An error that names
+     * no known code is UNKNOWN. Only the request ID, reported token usage, error code and rejected field are kept.
+     *
+     * @param array<mixed> $data Decoded body or event holding the error object.
+     */
+    public static function fromErrorObject(string $providerId, #[SensitiveParameter] array $data, string $requestId = ''): self
+    {
+        $error = self::errorObject($data);
+        $reason = self::errorCode($error);
+        $status = in_array($reason, self::REFUSAL_CODES, true) ? 400 : 0;
+
+        foreach ([$error['code'] ?? null, $error['status'] ?? null, $error['type'] ?? null, $reason] as $code) {
+            if ($status !== 0) {
+                break;
+            }
+
+            if (!is_string($code) && !is_int($code)) {
+                continue;
+            }
+            $code = strtolower((string) $code);
+            // Either a name known to come with a status, or the status itself, as gateways and Gemini send it.
+            $status = self::STATUS_OF_CODE[$code] ?? (ctype_digit($code) && (int) $code >= 400 && (int) $code <= 599 ? (int) $code : 0);
+        }
+        $http = self::fromHttpStatus(
+            $providerId,
+            $status,
+            '',
+            $requestId,
+            self::reportedUsage($data),
+            $reason,
+            is_string($error['param'] ?? null) ? $error['param'] : null,
+        );
+
+        // The HTTP status was a success: neither the message nor the code of the exception claims another one.
+        return new self(
+            sprintf('Provider "%s" reported an error%s.', $providerId, $http->providerReason !== null ? sprintf(' (%s)', $http->providerReason) : ''),
+            kind: $http->kind,
+            requestId: $http->requestId,
+            providerId: $providerId,
+            reportedUsage: $http->reportedUsage,
+            finishReason: $http->finishReason,
+            providerReason: $http->providerReason,
+            providerParameter: $http->providerParameter,
         );
     }
 

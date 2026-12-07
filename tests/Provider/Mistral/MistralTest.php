@@ -22,7 +22,9 @@ use ByCerfrance\LlmApiLib\Content\ArrayContent;
 use ByCerfrance\LlmApiLib\Content\DocumentUrlContent;
 use ByCerfrance\LlmApiLib\Content\JsonContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
+use ByCerfrance\LlmApiLib\Model\Capability;
 use ByCerfrance\LlmApiLib\Model\Model;
+use ByCerfrance\LlmApiLib\Model\ParameterPolicy;
 use ByCerfrance\LlmApiLib\Normalization\NullPromptNormalizer;
 use ByCerfrance\LlmApiLib\Normalization\NullResponseNormalizer;
 use ByCerfrance\LlmApiLib\Payload\BuildContext;
@@ -35,6 +37,7 @@ use ByCerfrance\LlmApiLib\Provider\FailureKind;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\Mistral\Mistral;
 use ByCerfrance\LlmApiLib\Provider\Mistral\MistralChatBuilder;
+use ByCerfrance\LlmApiLib\Provider\Mistral\MistralReasoningBuilder;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\AbstractOpenAiCompatible;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
@@ -64,6 +67,7 @@ use Psr\Log\LoggerInterface;
 #[UsesClass(NullPromptNormalizer::class)]
 #[UsesClass(NullResponseNormalizer::class)]
 #[CoversClass(MistralChatBuilder::class)]
+#[CoversClass(MistralReasoningBuilder::class)]
 #[UsesClass(Chat::class)]
 #[UsesClass(ChatRequest::class)]
 #[UsesClass(Conversation::class)]
@@ -137,7 +141,7 @@ class MistralTest extends OpenAiCompatibleTestCase
     public function testRootMappingsDoNotRewriteSchemaProperties(): void
     {
         $schema = ['max_completion_tokens' => ['type' => 'integer'], 'service_tier' => ['type' => 'string']];
-        $builder = new PayloadBuilder([new MistralChatBuilder()]);
+        $builder = new PayloadBuilder([new MistralReasoningBuilder(), new MistralChatBuilder()]);
         $result = $builder->build(new ChatPayload([
             'max_completion_tokens' => 12,
             'reasoning_effort' => ReasoningEffort::HIGH,
@@ -284,7 +288,7 @@ class MistralTest extends OpenAiCompatibleTestCase
             ->chat(new ChatRequest(new Conversation(['Hi']), reasoningEffort: $requested));
     }
 
-    public function testNativeReasoningEffortLevelIsReducedWithoutLogger(): void
+    public function testReasoningEffortOfAnExtensionIsRaisedToHighWithoutLogger(): void
     {
         $client = $this->createMock(ClientInterface::class);
         $client->expects($this->once())->method('sendRequest')->willReturnCallback(
@@ -297,15 +301,121 @@ class MistralTest extends OpenAiCompatibleTestCase
         (new Chat(new Mistral('key', $client, extraBody: ['reasoning_effort' => 'medium']), new Model('model')))->chat('Hi');
     }
 
-    public function testFailoverReachesMistralWithAnEffortItDoesNotKnow(): void
+    /** @return iterable<string, array{ReasoningEffort, string, bool, ParameterPolicy}> */
+    public static function reasoningEffortsAndPolicies(): iterable
     {
+        foreach (self::reasoningEfforts() as $name => [$requested, $sent, $adjusted]) {
+            yield $name . ', strict' => [$requested, $sent, $adjusted, ParameterPolicy::STRICT];
+            yield $name . ', omitting' => [$requested, $sent, $adjusted, ParameterPolicy::OMIT_UNSUPPORTED];
+        }
+    }
+
+    #[DataProvider('reasoningEffortsAndPolicies')]
+    public function testReasoningEffortIsMappedBeforeTheValuesOfTheModelAreChecked(ReasoningEffort $requested, string $sent, bool $adjusted, ParameterPolicy $policy): void
+    {
+        $warnings = [];
+        $logger = $this->createStub(LoggerInterface::class);
+        $logger->method('warning')->willReturnCallback(static function (string $message) use (&$warnings): void {
+            $warnings[] = $message;
+        });
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request) use ($sent): ResponseInterface {
+                $this->assertSame($sent, json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR)['reasoning_effort']);
+
+                return $this->response();
+            },
+        );
+        // The values Mistral really accepts.
+        $model = new Model('model', parameterValues: ['reasoning_effort' => ['high', 'none']]);
+
+        (new Chat(new Mistral('key', $client, logger: $logger, parameterPolicy: $policy), $model))
+            ->chat(new ChatRequest(new Conversation(['Hi']), reasoningEffort: $requested));
+
+        $this->assertSame($adjusted ? ['Reasoning effort adjusted to a level the provider supports.'] : [], $warnings);
+    }
+
+    /** @return iterable<string, array{array<string, mixed>, ReasoningEffort|null}> */
+    public static function effortSources(): iterable
+    {
+        yield 'request' => [[], ReasoningEffort::LOW];
+        yield 'extension' => [['reasoning_effort' => 'low'], null];
+    }
+
+    /** @param array<string, mixed> $extraBody */
+    #[DataProvider('effortSources')]
+    public function testModelWithoutReasoningRejectsAnyEffort(array $extraBody, ?ReasoningEffort $effort): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+        $chat = new Chat(new Mistral('key', $client, extraBody: $extraBody), new Model('model', capabilities: [Capability::TEXT]));
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Model "model" does not support reasoning.');
+        $chat->chat(new ChatRequest(new Conversation(['Hi']), reasoningEffort: $effort));
+    }
+
+    public function testUnknownReasoningEffortIsRejectedBeforeTheValuesOfTheModel(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+        $model = new Model('model', parameterValues: ['reasoning_effort' => ['high', 'none']]);
+        $chat = new Chat(new Mistral('key', $client, extraBody: ['reasoning_effort' => 'turbo']), $model);
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Mistral reasoning_effort must be a known reasoning effort.');
+        $chat->chat('Hi');
+    }
+
+    public function testReasoningEffortTheModelDoesNotSupportIsStillOmitted(): void
+    {
+        $warnings = [];
+        $logger = $this->createStub(LoggerInterface::class);
+        $logger->method('warning')->willReturnCallback(static function (string $message) use (&$warnings): void {
+            $warnings[] = $message;
+        });
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->once())->method('sendRequest')->willReturnCallback(
+            function (RequestInterface $request): ResponseInterface {
+                $this->assertArrayNotHasKey('reasoning_effort', json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR));
+
+                return $this->response();
+            },
+        );
+        $provider = new Mistral('key', $client, logger: $logger, parameterPolicy: ParameterPolicy::OMIT_UNSUPPORTED);
+
+        (new Chat($provider, new Model('model', unsupportedParameters: ['reasoning_effort'])))
+            ->chat(new ChatRequest(new Conversation(['Hi']), reasoningEffort: ReasoningEffort::LOW));
+
+        $this->assertSame(['Reasoning effort adjusted to a level the provider supports.', 'Unsupported generation parameter omitted.'], $warnings);
+    }
+
+    public function testReasoningBuilderOnlyTakesTheRootPayload(): void
+    {
+        $builder = new MistralReasoningBuilder();
+
+        $this->assertTrue($builder->supports(new ChatPayload([]), new BuildContext()));
+        $this->assertFalse($builder->supports(['reasoning_effort' => 'low'], new BuildContext()));
+        $this->assertSame([], $builder->build(new ChatPayload([]), new BuildContext())->jsonSerialize());
+        $this->expectException(InvalidArgumentException::class);
+        $builder->build(['reasoning_effort' => 'low'], new BuildContext());
+    }
+
+    public function testFailoverSendsMistralTheEffortRaisedToHigh(): void
+    {
+        $sent = null;
         $client = $this->createStub(ClientInterface::class);
-        $client->method('sendRequest')->willReturn($this->response());
+        $client->method('sendRequest')->willReturnCallback(function (RequestInterface $request) use (&$sent): ResponseInterface {
+            $sent = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR)['reasoning_effort'];
+
+            return $this->response();
+        });
         $primary = new ScriptedChatProvider([ScriptedChatProvider::failure(FailureKind::UNAVAILABLE, 503)]);
         $response = (new Chat(new FailoverProvider($primary, new Mistral('key', $client)), new Model('model'), reasoningEffort: ReasoningEffort::MEDIUM))->chat('Hi');
 
         $this->assertSame('Mistral', $response->getResult()->getProviderId());
         $this->assertSame(ReasoningEffort::MEDIUM, $primary->requests[0]->getRequest()->getReasoningEffort());
+        $this->assertSame('high', $sent);
     }
 
     public function testReasoningChunksAreReducedToTheAnswerText(): void

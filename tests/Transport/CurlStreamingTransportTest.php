@@ -5,15 +5,21 @@ declare(strict_types=1);
 namespace ByCerfrance\LlmApiLib\Tests\Transport;
 
 use Berlioz\Http\Message\Request;
+use ByCerfrance\LlmApiLib\Tests\Transport\Fixture\FixtureServer;
 use ByCerfrance\LlmApiLib\Transport\CurlStreamingResponse;
 use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
+use ByCerfrance\LlmApiLib\Transport\StreamingTransportInterface;
 use InvalidArgumentException;
+use LogicException;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\RequiresFunction;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use ReflectionMethod;
 use RuntimeException;
+use SensitiveParameter;
 
 #[CoversClass(CurlStreamingTransport::class)]
 #[CoversClass(CurlStreamingResponse::class)]
@@ -83,12 +89,12 @@ class CurlStreamingTransportTest extends TestCase
 
     public function testSilentStreamFailsAfterTheIdleTimeout(): void
     {
-        [$process, $pipes, $address] = $this->startFixtureServer();
+        $server = FixtureServer::start();
         $response = null;
 
         try {
             // The fixture sends a first event, then stays silent for five seconds.
-            $response = (new CurlStreamingTransport(idleTimeoutMs: 300))->open(new Request(method: 'GET', uri: 'http://' . $address . '/?signal=never'));
+            $response = (new CurlStreamingTransport(idleTimeoutMs: 300))->open(new Request(method: 'GET', uri: $server->url(['signal' => 'never'])));
             $started = microtime(true);
             $body = '';
 
@@ -104,7 +110,7 @@ class CurlStreamingTransportTest extends TestCase
             $this->assertLessThan(3.0, microtime(true) - $started);
         } finally {
             $response?->close();
-            $this->stopFixtureServer($process, $pipes);
+            $server->stop();
         }
         $response = null;
         gc_collect_cycles();
@@ -112,11 +118,11 @@ class CurlStreamingTransportTest extends TestCase
 
     public function testTotalTimeoutCutsTheTransferWhenSet(): void
     {
-        [$process, $pipes, $address] = $this->startFixtureServer();
+        $server = FixtureServer::start();
         $response = null;
 
         try {
-            $response = (new CurlStreamingTransport(idleTimeoutMs: 8000, totalTimeoutMs: 300))->open(new Request(method: 'GET', uri: 'http://' . $address . '/?signal=never'));
+            $response = (new CurlStreamingTransport(idleTimeoutMs: 8000, totalTimeoutMs: 300))->open(new Request(method: 'GET', uri: $server->url(['signal' => 'never'])));
             $started = microtime(true);
 
             try {
@@ -128,7 +134,7 @@ class CurlStreamingTransportTest extends TestCase
             $this->assertLessThan(3.0, microtime(true) - $started);
         } finally {
             $response?->close();
-            $this->stopFixtureServer($process, $pipes);
+            $server->stop();
         }
         $response = null;
         gc_collect_cycles();
@@ -143,44 +149,102 @@ class CurlStreamingTransportTest extends TestCase
         new CurlStreamingTransport($idle, $connect, $total);
     }
 
-    /** @return array{resource, array<int, resource>, string} The process, its pipes and the listening address. */
-    private function startFixtureServer(): array
+    public function testStreamOutlastsTheIdleTimeoutWhileDataKeepsArriving(): void
     {
-        $socket = stream_socket_server('tcp://127.0.0.1:0', $errorCode, $errorMessage);
-        $address = stream_socket_get_name($socket, false);
-        fclose($socket);
-        $process = proc_open(
-            [PHP_BINARY, '-d', 'output_buffering=0', '-d', 'zlib.output_compression=0', '-S', $address, __DIR__ . '/Fixture/server.php'],
-            [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $pipes
-        );
+        $server = FixtureServer::start();
+        $response = null;
 
-        for ($attempt = 0; $attempt < 100; $attempt++) {
-            $probe = @stream_socket_client('tcp://' . $address, $errorCode, $errorMessage, 0.05);
+        try {
+            // Eight events, 50 ms apart: the stream lasts longer than the idle timeout, no silence does.
+            $response = (new CurlStreamingTransport(idleTimeoutMs: 250))->open(new Request(method: 'GET', uri: $server->url(['mode' => 'trickle', 'count' => 8, 'interval' => 50])));
+            $started = microtime(true);
+            $body = implode('', iterator_to_array($response->chunks(), false));
 
-            if ($probe !== false) {
-                fclose($probe);
-
-                return [$process, $pipes, $address];
-            }
-            usleep(10000);
+            $this->assertSame(8, substr_count($body, 'data: '));
+            $this->assertGreaterThan(0.25, microtime(true) - $started);
+        } finally {
+            $response?->close();
+            $server->stop();
         }
-        $this->stopFixtureServer($process, $pipes);
-        $this->fail('Local fixture server must start.');
+        $response = null;
+        gc_collect_cycles();
     }
 
-    /**
-     * @param resource $process
-     * @param array<int, resource> $pipes
-     */
-    private function stopFixtureServer($process, array $pipes): void
+    public function testSlowConsumerDoesNotTripTheIdleTimeout(): void
     {
-        proc_terminate($process);
+        $server = FixtureServer::start();
+        $response = null;
 
-        foreach ($pipes as $pipe) {
-            fclose($pipe);
+        try {
+            // The second event comes 300 ms after the first one: the consumer spends most of that time, not the network.
+            $response = (new CurlStreamingTransport(idleTimeoutMs: 200))->open(new Request(method: 'GET', uri: $server->url(['mode' => 'trickle', 'count' => 2, 'interval' => 300])));
+            $body = '';
+
+            foreach ($response->chunks() as $chunk) {
+                if ($body === '') {
+                    usleep(250000);
+                }
+                $body .= $chunk;
+            }
+
+            $this->assertSame("data: 0\n\ndata: 1\n\n", $body);
+        } finally {
+            $response?->close();
+            $server->stop();
         }
-        proc_close($process);
+        $response = null;
+        gc_collect_cycles();
+    }
+
+    public function testSilenceBeforeTheResponseHeadersFailsAfterTheIdleTimeout(): void
+    {
+        $server = FixtureServer::start();
+        $response = null;
+
+        try {
+            $response = (new CurlStreamingTransport(idleTimeoutMs: 150))->open(new Request(method: 'GET', uri: $server->url(['mode' => 'silent'])));
+            $started = microtime(true);
+
+            try {
+                $response->getStatusCode();
+                $this->fail('A server that never answers must fail.');
+            } catch (RuntimeException $failure) {
+                $this->assertSame('Streaming transport received no data within the idle timeout.', $failure->getMessage());
+            }
+            $this->assertLessThan(2.0, microtime(true) - $started);
+        } finally {
+            $response?->close();
+            $server->stop();
+        }
+        $response = null;
+        gc_collect_cycles();
+    }
+
+    public function testMissingExtensionIsAConfigurationErrorNotATransportFailure(): void
+    {
+        $transport = new readonly class () extends CurlStreamingTransport {
+            #[Override]
+            protected function isAvailable(): bool
+            {
+                return false;
+            }
+        };
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The cURL extension is required for progressive HTTP streaming.');
+        $transport->open(new Request(method: 'GET', uri: 'http://127.0.0.1/'));
+    }
+
+    /** The request carries the Authorization header: it must not appear in stack traces. */
+    #[TestWith([StreamingTransportInterface::class, 'open'])]
+    #[TestWith([CurlStreamingTransport::class, 'open'])]
+    #[TestWith([CurlStreamingResponse::class, '__construct'])]
+    public function testRequestIsHiddenFromStackTraces(string $class, string $method): void
+    {
+        $parameter = (new ReflectionMethod($class, $method))->getParameters()[0];
+
+        $this->assertSame('request', $parameter->getName());
+        $this->assertCount(1, $parameter->getAttributes(SensitiveParameter::class));
     }
 
     public function testProxyTunnelHeadersAreNotTakenForTheResponse(): void

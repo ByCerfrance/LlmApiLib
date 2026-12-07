@@ -9,6 +9,7 @@ use CurlMultiHandle;
 use Override;
 use Psr\Http\Message\RequestInterface;
 use RuntimeException;
+use SensitiveParameter;
 
 /** @internal cURL multi is pumped only as the consumer requests more bytes. */
 class CurlStreamingResponse implements StreamingResponseInterface
@@ -27,6 +28,7 @@ class CurlStreamingResponse implements StreamingResponseInterface
     private bool $received = false;
 
     public function __construct(
+        #[SensitiveParameter]
         RequestInterface $request,
         private readonly int $idleTimeoutMs,
         int $connectTimeoutMs,

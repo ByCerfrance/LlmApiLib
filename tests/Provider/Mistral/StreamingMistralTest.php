@@ -24,6 +24,7 @@ use ByCerfrance\LlmApiLib\Provider\ChatResult;
 use ByCerfrance\LlmApiLib\Provider\JsonTransport;
 use ByCerfrance\LlmApiLib\Provider\Mistral\Mistral;
 use ByCerfrance\LlmApiLib\Provider\Mistral\MistralChatBuilder;
+use ByCerfrance\LlmApiLib\Provider\Mistral\MistralReasoningBuilder;
 use ByCerfrance\LlmApiLib\Provider\OpenAiCompatible\ChatContentBuilder;
 use ByCerfrance\LlmApiLib\Provider\ProviderChatRequest;
 use ByCerfrance\LlmApiLib\Provider\ProviderException;
@@ -70,6 +71,7 @@ use Psr\Http\Client\ClientInterface;
 #[UsesClass(SseEvent::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(MistralChatBuilder::class)]
+#[UsesClass(MistralReasoningBuilder::class)]
 #[UsesClass(ReasoningEffort::class)]
 class StreamingMistralTest extends StreamingOpenAiCompatibleTestCase
 {

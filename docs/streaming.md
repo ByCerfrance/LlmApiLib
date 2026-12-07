@@ -64,6 +64,8 @@ $provider = new OpenAi($apiKey, $client, streamingTransport: $transport);
 
 A stream can last as long as data keeps arriving. A model that reasons without emitting anything for longer than `idleTimeoutMs` is cut: raise it for such models. When a timeout is reached, the provider throws a `ProviderException` of kind `TRANSPORT`.
 
+Passing a `CurlStreamingTransport` on a host without the `curl` extension is a configuration error: `stream()` throws a `LogicException`, which no retry or failover handles.
+
 The transport opens its own cURL handle. It does not reuse the configuration of the PSR-18 client: a proxy or TLS options set on that client do not apply to streamed calls.
 
 ## When the answer arrives in one piece
@@ -128,6 +130,8 @@ The OpenAI stream must include a finish reason and `[DONE]`. Final usage may arr
 ## Stop early and handle failures
 
 Keep the `finally` block even if you add `break` to the loop. `close()` immediately releases the active HTTP response and prevents subsequent tools/turns. It does not undo tool effects already completed. A cancelled stream has no fabricated final answer and cannot be consumed again.
+
+A provider may report a failure as an event of the stream, after a successful HTTP status: it becomes a `ProviderException` whose kind follows the error code (see [Errors and refusals](errors.md#failure-kinds)).
 
 RetryStreamingProvider retries transient failures only before the first event of the current provider turn. StreamingGuardChat checks the final response, but cannot retract text already shown. StreamingChatUsage records completed responses; place it inside a streaming guard to count rejected responses too.
 

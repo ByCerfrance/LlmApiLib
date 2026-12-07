@@ -55,11 +55,11 @@ $chat->chat($request->withReasoningEffort(ReasoningEffort::NONE));
 
 The levels are `NONE`, `MINIMAL`, `LOW`, `MEDIUM`, `HIGH` and `XHIGH`. Which ones are accepted depends on the provider and the model. For example, `MINIMAL` is an OpenAI level that the Gemini compatibility endpoint rejects.
 
-Mistral only switches reasoning on or off. `NONE` is sent as `none`, and every other level is sent as `high`, so `LOW` or `MINIMAL` cost more reasoning there than the name suggests. When the level changes, the provider's logger receives a warning with the requested and the sent level. For other providers, the library does not replace an unsupported level with another one.
+Mistral only switches reasoning on or off. `NONE` is sent as `none`, and every other level is sent as `high`, so `LOW` or `MINIMAL` cost more reasoning there than the name suggests. When the level changes, the provider's logger receives a warning with the requested and the sent level. The level is replaced before the model constraints are checked: a Mistral model declared with `parameterValues: ['reasoning_effort' => ['high', 'none']]` accepts every level, under both parameter policies. For other providers, the library does not replace an unsupported level with another one.
 
 `ReasoningEffort::NONE` explicitly requests no reasoning and must be supported by the provider and model. A `null` request value inherits the chat default; if neither sets an effort, the library omits `reasoning_effort`.
 
-With `FailoverProvider`, choose a default supported by every route. An inherited effort is validated like an explicit one: if a fallback rejects it, the call fails when that fallback is tried, during the outage of the first route. A Mistral route accepts every level, as described above. For example, leave the default unset when a route uses `GoogleNative`, which exposes its own native thinking options.
+With `FailoverProvider`, choose a default supported by every route. An inherited effort is validated like an explicit one: if a fallback rejects it, the call fails when that fallback is tried, during the outage of the first route. A Mistral route accepts every level, as described above, including with a model restricted to `high` and `none`. On every route, a model whose capability list excludes `Capability::REASONING` rejects any effort, `NONE` included. For example, leave the default unset when a route uses `GoogleNative`, which exposes its own native thinking options.
 
 ## Declare known model metadata
 
@@ -79,7 +79,7 @@ $model = new Model(
 
 An explicit capability list is exhaustive. In this example, VISION is unsupported. `capabilities: null` means support is unknown, while `[]` means none are supported. Metadata is supplied by your application; the library does not discover model facts from its name.
 
-`tunable: false` rejects explicit sampling settings. `maxContextTokens` is descriptive metadata: the library does not count input tokens automatically. `unsupportedParameters` and `parameterValues` allow additional model-specific constraints.
+`tunable: false` rejects explicit sampling settings (`temperature`, `top_p`, `top_k`, `seed`, `n`, `logprobs`, `top_logprobs`, `presence_penalty`, `frequency_penalty`); a chat request applies the same rule to any `ModelInterface` whose `isTunable()` returns `false`. `maxContextTokens` is descriptive metadata: the library does not count input tokens automatically. `unsupportedParameters` and `parameterValues` allow additional model-specific constraints.
 
 Known incompatibilities fail by default. `ParameterPolicy::OMIT_UNSUPPORTED` is available on compatible providers, but requires a logger so omissions are observable. Missing content capabilities and excessive output limits remain errors.
 

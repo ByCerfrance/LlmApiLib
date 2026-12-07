@@ -24,6 +24,7 @@ use ByCerfrance\LlmApiLib\Chat\Streaming\StreamControl;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChat;
 use ByCerfrance\LlmApiLib\Chat\Streaming\StreamingChatUsage;
 use ByCerfrance\LlmApiLib\Chat\ToolChoice;
+use ByCerfrance\LlmApiLib\Content\NullContent;
 use ByCerfrance\LlmApiLib\Content\TextContent;
 use ByCerfrance\LlmApiLib\Model\Capability;
 use ByCerfrance\LlmApiLib\Model\Model;
@@ -60,6 +61,7 @@ use ByCerfrance\LlmApiLib\Tool\ToolErrorPolicy;
 use ByCerfrance\LlmApiLib\Tool\ToolExecutor;
 use ByCerfrance\LlmApiLib\Tool\ToolResult;
 use ByCerfrance\LlmApiLib\Tool\ToolSchema;
+use ByCerfrance\LlmApiLib\Transport\CurlStreamingTransport;
 use ByCerfrance\LlmApiLib\Transport\SseDecoder;
 use ByCerfrance\LlmApiLib\Transport\SseEvent;
 use ByCerfrance\LlmApiLib\Transport\StreamingResponseInterface;
@@ -74,6 +76,7 @@ use ByCerfrance\LlmApiLib\Usage\UsageComposite;
 use ByCerfrance\LlmApiLib\Usage\UsageRecord;
 use ByCerfrance\LlmApiLib\Usage\UsageSnapshot;
 use ByCerfrance\LlmApiLib\Usage\UsageTotal;
+use LogicException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -98,6 +101,7 @@ use RuntimeException;
 #[UsesClass(ChatEventType::class)]
 #[UsesClass(ProviderStreamEvent::class)]
 #[UsesClass(ProviderStreamEventType::class)]
+#[UsesClass(CurlStreamingTransport::class)]
 #[UsesClass(SseDecoder::class)]
 #[UsesClass(SseEvent::class)]
 #[UsesClass(ChatRequest::class)]
@@ -123,6 +127,7 @@ use RuntimeException;
 #[UsesClass(RoleEnum::class)]
 #[UsesClass(FinishReason::class)]
 #[UsesClass(ServiceTier::class)]
+#[UsesClass(NullContent::class)]
 #[UsesClass(TextContent::class)]
 #[UsesClass(AbstractTool::class)]
 #[UsesClass(Tool::class)]
@@ -433,6 +438,134 @@ class StreamingOpenAiTest extends TestCase
         $this->assertSame(ChatEventType::COMPLETED, $events[1]->type);
     }
 
+    public function testErrorEventBeforeAnyOutputIsRetried(): void
+    {
+        $failed = new ChunkResponse(["data: {\"error\":{\"message\":\"Overloaded\",\"type\":\"server_error\",\"code\":\"rate_limit_exceeded\"}}\n\n"]);
+        $success = new ChunkResponse([$this->delta(['content' => 'OK'], 'stop') . "data: [DONE]\n\n"]);
+        $transport = new ChunkTransport([$failed, $success]);
+        $sleeps = [];
+
+        $events = $this->events($this->retrying(new OpenAi('key', $this->createStub(ClientInterface::class), streamingTransport: $transport), $sleeps));
+
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertCount(2, $transport->requests);
+        $this->assertSame([500], $sleeps);
+        $this->assertTrue($failed->closed);
+    }
+
+    public function testErrorEventAfterOutputIsNotRetried(): void
+    {
+        $response = new ChunkResponse([$this->delta(['content' => 'visible']), "data: {\"error\":{\"code\":\"rate_limit_exceeded\"}}\n\n"]);
+        $transport = new ChunkTransport([$response, new ChunkResponse([$this->delta(['content' => 'OK'], 'stop') . "data: [DONE]\n\n"])]);
+        $sleeps = [];
+        $types = [];
+
+        try {
+            foreach ($this->retrying(new OpenAi('key', $this->createStub(ClientInterface::class), streamingTransport: $transport), $sleeps)->stream($this->request(), new StreamControl()) as $event) {
+                $types[] = $event->type;
+            }
+            $this->fail('An error event after text must fail.');
+        } catch (ProviderException $failure) {
+            $this->assertSame(FailureKind::RATE_LIMIT, $failure->getKind());
+            $this->assertSame([ProviderStreamEventType::TEXT_DELTA], $types);
+            $this->assertCount(1, $transport->requests);
+            $this->assertSame([], $sleeps);
+            $this->assertTrue($response->closed);
+        }
+    }
+
+    public function testCurlTransportWithoutTheExtensionIsAConfigurationErrorThatIsNotRetried(): void
+    {
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->never())->method('sendRequest');
+        $transport = new readonly class () extends CurlStreamingTransport {
+            #[Override]
+            protected function isAvailable(): bool
+            {
+                return false;
+            }
+        };
+        $sleeps = [];
+        $provider = $this->retrying(new OpenAi('key', $client, streamingTransport: $transport), $sleeps);
+
+        try {
+            $this->events($provider);
+            $this->fail('A transport that cannot work must fail.');
+        } catch (LogicException $failure) {
+            $this->assertSame('The cURL extension is required for progressive HTTP streaming.', $failure->getMessage());
+            $this->assertSame([], $sleeps);
+        }
+    }
+
+    public function testAnswerInOnePieceIsRetriedWhenProgressiveDeliveryIsUnavailable(): void
+    {
+        $responses = [
+            new Response('{"error":{"code":"overloaded"}}', 503),
+            new Response('{"choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}]}'),
+        ];
+        $client = $this->createMock(ClientInterface::class);
+        $client->expects($this->exactly(2))->method('sendRequest')->willReturnCallback(
+            static function () use (&$responses): Response {
+                return array_shift($responses);
+            },
+        );
+        $sleeps = [];
+
+        $events = $this->events($this->retrying($this->withoutProgressiveDelivery($client), $sleeps));
+
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertSame('Answer', $events[0]->text);
+        $this->assertSame([500], $sleeps);
+    }
+
+    public function testJsonAnswerToAStreamRequestIsRetriedWhenItsBodyIsInterrupted(): void
+    {
+        $interrupted = new class () implements StreamingResponseInterface {
+            public bool $closed = false;
+
+            #[Override]
+            public function getStatusCode(): int
+            {
+                return 200;
+            }
+
+            #[Override]
+            public function getHeaderLine(string $name): string
+            {
+                return strtolower($name) === 'content-type' ? 'application/json' : '';
+            }
+
+            #[Override]
+            public function chunks(): iterable
+            {
+                yield '{"choi';
+
+                throw new RuntimeException('Streaming transport interrupted.');
+            }
+
+            #[Override]
+            public function close(): void
+            {
+                $this->closed = true;
+            }
+        };
+        $complete = new ChunkResponse(
+            ['{"choices":[{"message":{"role":"assistant","content":"Answer"},"finish_reason":"stop"}]}'],
+            headers: ['content-type' => 'application/json; charset=utf-8'],
+        );
+        $transport = new ChunkTransport([$interrupted, $complete]);
+        $sleeps = [];
+
+        $events = $this->events($this->retrying(new OpenAi('key', $this->createStub(ClientInterface::class), streamingTransport: $transport), $sleeps));
+
+        $this->assertSame([ProviderStreamEventType::TEXT_DELTA, ProviderStreamEventType::TURN_COMPLETED], array_column($events, 'type'));
+        $this->assertSame('Answer', $events[0]->text);
+        $this->assertCount(2, $transport->requests);
+        $this->assertSame([500], $sleeps);
+        $this->assertTrue($interrupted->closed);
+        $this->assertTrue($complete->closed);
+    }
+
     public function testStreamingGuardRejectsFinalResponseWithoutReplayingText(): void
     {
         $response = new ChunkResponse([$this->delta(['content' => 'visible'], 'stop') . $this->usage() . "data: [DONE]\n\n"]);
@@ -547,6 +680,25 @@ class StreamingOpenAiTest extends TestCase
                 return false;
             }
         };
+    }
+
+    /** @param list<int> $sleeps Receives the delays of the retries, in milliseconds, instead of waiting. */
+    private function retrying(OpenAi $provider, array &$sleeps): RetryStreamingProvider
+    {
+        return new RetryStreamingProvider($provider, new RetryPolicy(), new RetryRunner(static function (int $milliseconds) use (&$sleeps): void {
+            $sleeps[] = $milliseconds;
+        }));
+    }
+
+    private function request(): ProviderChatRequest
+    {
+        return new ProviderChatRequest(new Model('model'), new ChatRequest(new Conversation(['Hi'])));
+    }
+
+    /** @return list<ProviderStreamEvent> */
+    private function events(RetryStreamingProvider $provider): array
+    {
+        return iterator_to_array($provider->stream($this->request(), new StreamControl()), false);
     }
 
     private function chat(ChunkTransport $transport, bool $retry = false): StreamingChat

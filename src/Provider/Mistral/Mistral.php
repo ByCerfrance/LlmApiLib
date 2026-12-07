@@ -21,11 +21,15 @@ readonly class Mistral extends AbstractOpenAiCompatible
         return Uri::createFromString('https://api.mistral.ai/v1/chat/completions');
     }
 
-    /** @return iterable<BuilderInterface> */
+    /**
+     * The reasoning effort is mapped before the model constraints, the other fields after them.
+     *
+     * @return iterable<BuilderInterface>
+     */
     #[Override]
     protected function getPayloadBuilders(): iterable
     {
-        return [...parent::getPayloadBuilders(), new MistralChatBuilder($this->getLogger())];
+        return [new MistralReasoningBuilder($this->getLogger()), ...parent::getPayloadBuilders(), new MistralChatBuilder($this->getLogger())];
     }
 
     /**
@@ -104,7 +108,7 @@ readonly class Mistral extends AbstractOpenAiCompatible
      *
      * @param array<mixed> $chunks
      */
-    protected static function chunksToText(array $chunks): string
+    private static function chunksToText(array $chunks): string
     {
         $text = '';
 

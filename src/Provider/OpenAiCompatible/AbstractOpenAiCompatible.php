@@ -32,6 +32,7 @@ use InvalidArgumentException;
 use JsonException;
 use Override;
 use Psr\Http\Client\ClientInterface;
+use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\UriInterface;
 use Psr\Log\LoggerInterface;
 use ReflectionClass;
@@ -79,7 +80,7 @@ abstract readonly class AbstractOpenAiCompatible implements StreamingChatProvide
         return $this->id;
     }
 
-    protected function createHttpRequest(ProviderChatRequestInterface $request, bool $stream = false): Request
+    protected function createHttpRequest(ProviderChatRequestInterface $request, bool $stream = false): RequestInterface
     {
         $input = $request->getRequest();
 
