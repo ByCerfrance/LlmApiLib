@@ -54,7 +54,7 @@ Other failures are plain `RuntimeException`s:
 | `INVALID_RESPONSE` | The answer cannot be used: malformed, empty, or interrupted | No |
 | `UNKNOWN` | HTTP 501 or 505 (unsupported functionality or HTTP version), 506 or 508 (server configuration or loop), 510 or 511 (extension or network authentication required), or any unclassified failure | No |
 
-`FailureKind` and `FinishReason` may gain cases in a minor version; keep a `default` arm when matching on them.
+`FailureKind` and `FinishReason` may gain cases in a minor version, like every enum of the library; keep a `default` arm when matching on them.
 
 An error object that a provider sends after a successful HTTP status, as an event of a stream or as the body of the answer instead of `choices`, gets the kind of the status its code usually comes with: `RATE_LIMIT` for a rate-limit code, `UNAVAILABLE` for an overload, server-error or timeout code, `CONTENT_REFUSED` for a moderation code, `INVALID_REQUEST` for an invalid-request type. A numeric code from 400 to 599, as Gemini and gateways send, is read as that HTTP status, and `API_KEY_INVALID` is `AUTHENTICATION`. Any other code is `UNKNOWN`. Its `getCode()` is `0`, and its message reads `Provider "OpenAi" reported an error (rate_limit_exceeded).`
 

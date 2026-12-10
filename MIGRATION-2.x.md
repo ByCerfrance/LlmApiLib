@@ -411,7 +411,7 @@ $request = new ChatRequest(new Conversation(['Search the documents about PHP.'])
 - **Payload builders.** Each builder is in the namespace of its provider, for example `Provider\Mistral\MistralChatBuilder`. A builder receives a `Payload\ChatPayload` for the root of a request. It also receives a `BuildContext` that contains the provider and the model.
 - **Tool collections.** The parameter of `ToolCollectionInterface::execute()` has the name `$call`.
 - **Content classes.** `Content\FileContentTrait` is internal. `TextResponseFormat` is readonly. A class that extends it must be readonly.
-- **Enums.** A minor version can add cases to `FinishReason` and `FailureKind`. Keep a `default` arm in each `match`.
+- **Enums.** A minor version can add cases to each enum of the library, for example `FinishReason`, `FailureKind` or `ChatEventType`. Keep a `default` arm in each `match` on these enums.
 
 ## Reference tables
 
