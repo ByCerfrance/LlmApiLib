@@ -191,6 +191,12 @@ php examples/streaming.php
 
 `examples/README.md` describes the thirteen scripts and their optional `--live` mode.
 
+## Versioning
+
+The library follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Classes and members marked `@internal` are not part of the public API.
+
+A minor version can add cases to any enum of the library, for example a new failure kind or a new stream event type. Keep a `default` arm when you `match` on one of these enums.
+
 ## Contributing
 
 ```shell

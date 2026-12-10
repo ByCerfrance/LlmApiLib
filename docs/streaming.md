@@ -76,7 +76,7 @@ In both cases the whole text arrives in a single `TEXT_DELTA` event, followed by
 
 ## Understand the events
 
-`$event->type` is a `Chat\Streaming\ChatEventType` case. Compare it with the enum; `$event->type->value` gives the string, for logs or a wire format.
+`$event->type` is a `Chat\Streaming\ChatEventType` case. Compare it with the enum; `$event->type->value` gives the string, for logs or a wire format. A minor version may add event types: ignore the ones your code does not know, and keep a `default` arm in a `match`.
 
 | `ChatEventType` | Value | Meaning |
 | --- | --- | --- |
