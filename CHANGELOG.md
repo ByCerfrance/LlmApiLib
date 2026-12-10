@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [2.0.0] - 2026-12-07
+## [2.0.0] - 2026-12-10
 
 Version 2 separates providers, models and chat execution. It is not compatible with 1.x: follow the [migration guide](MIGRATION-2.x.md).
 
