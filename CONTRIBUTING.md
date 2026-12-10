@@ -29,7 +29,7 @@ Open an issue describing the problem you want to solve. A rough idea of the solu
    ```bash
    composer install
    ```
-3. Create a branch from `2.x` (or from `main` for a 1.x fix):
+3. Create a branch from `2.x` (or from `1.x` for a 1.x fix):
    ```bash
    git checkout -b my-feature 2.x
    ```
@@ -95,7 +95,7 @@ Mark breaking changes with `!` and explain the migration in a `BREAKING CHANGE:`
 
 1. Make sure tests and static analysis pass.
 2. Push your dedicated branch to your fork; do not push changes directly to the target branch.
-3. Open a pull request against the `2.x` branch (or `main` for 1.x).
+3. Open a pull request against the `2.x` branch (or `1.x` for 1.x).
 4. Use a [Conventional Commit](https://www.conventionalcommits.org/) title describing the change, not a copy of
    the issue title. For example: `fix(google): include thinking tokens in output usage`.
 5. For issue-related work, add a closing keyword to the pull request description, such as `Closes #1`.
